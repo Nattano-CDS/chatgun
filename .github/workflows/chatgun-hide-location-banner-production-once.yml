@@ -1,0 +1,44 @@
+name: ChatGun hide Location banner one-time Production deployment
+on:
+  push:
+    branches:
+      - codex/prod-hide-location-banner-once-20261225
+    paths:
+      - '.github/workflows/chatgun-hide-location-banner-production-once.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chatgun-production-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: chatgun-production-public-social-once
+    steps:
+      - name: Checkout exact tested candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d4e94e030a09a9343f5f1bad9ea4d5606f0ff58a
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Build reviewed profile and gallery release
+        run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: public-21plus-profile-gallery
+      - name: Prepare pinned deployment CLI
+        run: npx --yes wrangler@4.156.0 --version
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Deploy Location banner visibility and verify
+        run: node scripts/deploy-hide-location-banner.mjs
+        env:
+          EXPECTED_CANDIDATE_SHA: d4e94e030a09a9343f5f1bad9ea4d5606f0ff58a
+          EXACT_CI_RUN_IDS: '[51789236704,51789236751,51789236763,51789236718,51789236713]'
+          CHATGUN_SOCIAL_RELEASE_CONFIRM: deploy-approved-hide-location-banner
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CHATGUN_HIDE_LOCATION_BANNER_PAGES_TOKEN }}
