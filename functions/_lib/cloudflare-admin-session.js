@@ -51,12 +51,14 @@ export async function adminAccessContext(request, env) {
   if (!standaloneAdminEnabled(env)) throw new Error('standalone_admin_disabled');
   if (String(env.RATE_LIMIT_PEPPER || '').length < 24) throw new Error('missing_admin_csrf_secret');
   const principal = await cloudflareAdminPrincipal(request, env);
-  const user = await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active' AND account_state='active'").bind(principal.userId).first();
+  // One D1 read instead of three serial round trips, with all the same gates.
+  const user = await env.DB.prepare(`SELECT u.id,
+      EXISTS(SELECT 1 FROM beta_account_restrictions r WHERE r.user_id=u.id AND r.status='active') AS restricted,
+      EXISTS(SELECT 1 FROM member_age_safety_holds h WHERE h.user_id=u.id AND (h.state='held' OR h.age_band<>'20_plus')) AS age_hold
+    FROM users u WHERE u.id=? AND u.status='active' AND u.account_state='active'`).bind(principal.userId).first();
   if (!user) throw new Error('admin_account_inactive');
-  const restriction = await env.DB.prepare("SELECT 1 blocked FROM beta_account_restrictions WHERE user_id=? AND status='active'").bind(principal.userId).first();
-  if (restriction) throw new Error('admin_account_restricted');
-  const ageHold = await env.DB.prepare("SELECT 1 held FROM member_age_safety_holds WHERE user_id=? AND (state='held' OR age_band<>'20_plus')").bind(principal.userId).first();
-  if (ageHold) throw new Error('admin_age_safety_hold');
+  if (user.restricted) throw new Error('admin_account_restricted');
+  if (user.age_hold) throw new Error('admin_age_safety_hold');
   return {
     userId: principal.userId,
     tokenHash: await sha256('cloudflare-admin:v1:' + principal.token),

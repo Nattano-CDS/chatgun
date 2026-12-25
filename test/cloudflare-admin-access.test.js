@@ -241,6 +241,15 @@ test('standalone Access login needs no LINE/member cookie, retains RBAC/CSRF, an
     assert.equal((await adminRequest({env, request:req('reports', undefined, undefined, undefined, freshJwt)})).status, 200,
       'authorized fresh reviewer can inspect a routine queue without typing a purpose');
     assert.equal((await call('overview')).status, 200, 'reviewer overview requires a separate review role');
+    // Combined account eligibility lookup must reject each live gate independently.
+    await db.prepare("INSERT INTO beta_account_restrictions(id,user_id,reason,created_at)VALUES('admin-perf-fixture',?,'Isolated account restriction test',?)").bind(config.userId,now).run();
+    assert.equal((await adminRequest({env,request:freshReports.clone()})).status,403,'An already-authenticated restricted Admin cannot read a queue');
+    await db.prepare("UPDATE beta_account_restrictions SET status='lifted' WHERE id='admin-perf-fixture'").run();
+    await db.prepare("INSERT INTO member_age_safety_holds(user_id,age_band,state,notice_version,declared_at,updated_at) VALUES (?,'20_plus','held','local-test',?,?)").bind(config.userId,now,now).run();
+    assert.equal((await adminRequest({env,request:freshReports.clone()})).status,403,'An active age safety hold blocks the existing Admin session');
+    await db.prepare("UPDATE member_age_safety_holds SET state='cleared' WHERE user_id=?").bind(config.userId).run();
+    assert.equal((await adminRequest({env,request:freshReports.clone()})).status,200,'Only an active, unrestricted account with no hold can continue');
+
     assert.equal((await db.prepare('SELECT COUNT(*) n FROM sessions').first()).n, 0);
     assert.equal((await db.prepare('SELECT COUNT(*) n FROM identities').first()).n, 0);
     assert.equal((await authRequest({ env, request: new Request('https://chatgun.pages.dev/api/auth/me', { headers: { 'cf-access-jwt-assertion': jwt } }) })).status, 401, 'Admin assertion is not a member login');

@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, revision: 1 }) });
     }
     if (url.pathname === "/api/social/moderation/media/media-1") {
-      return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z0ioAAAAASUVORK5CYII=", "base64") });
+      return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOon3AAAANhAdAA+3YLAAAAAElFTkSuQmCC", "base64") });
     }
     if (url.pathname === "/api/social/moderation/reports" && request.method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ reports: [{ id: "report-1", reason_code: "threat", details: "มีข้อความข่มขู่ที่ต้องประเมิน", status: "pending", created_at: 1_790_000_020, subject_name: "สมาชิกทดสอบ" }] }) });
@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('standalone Cloudflare Admin bootstrap uses its own namespace and CSRF without member login', async ({page}, testInfo) => {
-  let active=false;
+  let active=false, imageRequests=0;
   await page.route('**/api/social/config',r=>r.fulfill({json:{socialAppEnabled:true,moderationToolsEnabled:true,accountModerationEnabled:false,adminAccessStandaloneEnabled:true}}));
   await page.route('**/api/admin/**',async r=>{
     const url=new URL(r.request().url());
@@ -64,11 +64,27 @@ test('standalone Cloudflare Admin bootstrap uses its own namespace and CSRF with
     expect(active).toBe(true);
     if(url.pathname==='/api/admin/overview')return r.fulfill({json:{counts:{pending:0,reports:0,appeals:0},daily:{newLast24Hours:0,resolvedLast24Hours:0},cleanup:{pending:0,exhausted:0},coverage:{start:'19:00',end:'22:00',timezone:'Asia/Bangkok'}}});
     if(url.pathname==='/api/admin/capabilities')return r.fulfill({json:{canReviewReports:true,canReviewMedia:true,canModerateAccounts:false}});
+    if(url.pathname==='/api/admin/media')return r.fulfill({json:{media:[{media_id:'standalone-photo',status:'pending',media_purpose:'gallery',content_type:'image/png',byte_size:69,revision:0,created_at:1790000000}],hasMore:false}});
+    if(url.pathname==='/api/admin/media/standalone-photo'){
+      imageRequests+=1;
+      expect(r.request().resourceType()).toBe('image');
+      expect(r.request().headers()['x-moderation-purpose']).toBeUndefined();
+      return r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOon3AAAANhAdAA+3YLAAAAAElFTkSuQmCC','base64')});
+    }
     return r.fulfill({status:404,json:{message:'Not a local UI fixture route'}});
   });
   await page.goto('/app/moderation.html');
   await expect(page.locator('#moderation-status')).toContainText('โหลดข้อมูลเรียบร้อยแล้ว');
   await expect(page.locator('#admin-access-logout')).toBeVisible();
+  await page.getByRole('button',{name:'รอตรวจ',exact:true}).click();
+  await expect(page.getByRole('button',{name:'เปิดรูปในพื้นที่ตรวจสอบ'})).toBeVisible();
+  expect(imageRequests).toBe(0);
+  await page.getByRole('button',{name:'เปิดรูปในพื้นที่ตรวจสอบ'}).click();
+  const photo=page.getByRole('dialog').getByRole('img');
+  await expect(photo).toHaveJSProperty('naturalWidth',1);
+  expect(imageRequests).toBe(1);
+  await page.getByRole('button',{name:'ปิด',exact:true}).click();
+  await expect(photo).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:resolve(screenshotDirectory,`admin-access-standalone-${testInfo.project.name}.png`),fullPage:true});
 });
@@ -104,7 +120,12 @@ test('standalone least-privilege role administrator opens role management withou
 });
 
 test("admin opens routine queues and photos without prompts; general approval is one click", async ({ page }, testInfo) => {
-  const decisions = [], routineAccess=[]; let promptCount=0;
+  const decisions = [], routineAccess=[]; let promptCount=0, imageRequests=0;
+  await page.route('**/api/social/moderation/media/media-1',r=>{
+    imageRequests++;
+    expect(r.request().resourceType()).toBe('image');
+    return imageRequests===1?r.fulfill({status:503,json:{message:'Isolated temporary photo failure'}}):r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOon3AAAANhAdAA+3YLAAAAAElFTkSuQmCC','base64')});
+  });
   page.on("request", request=>{if(request.url().includes("/api/social/moderation/") && request.method()==="GET")routineAccess.push(request.headers()); if(request.url().endsWith("/api/social/moderation/media") && request.method()==="POST")decisions.push(request.postDataJSON());});
   page.on("dialog",async dialog=>{promptCount+=1; if(dialog.message().includes("บันทึกเหตุผลการตัดสินใจ"))await dialog.accept("จัดเป็นเนื้อหาละเอียดอ่อนสำหรับการทดสอบ");else await dialog.dismiss();});
   await page.goto("/app/moderation.html");
@@ -126,9 +147,15 @@ test("admin opens routine queues and photos without prompts; general approval is
   await page.getByRole("button", { name: "รอตรวจ" }).click();
   await expect(page.getByText("<img src=x onerror=alert(1)>")).toBeVisible();
   await expect(page.locator("#moderation-results img")).toHaveCount(0);
+  expect(imageRequests).toBe(0);
   await page.getByRole("button", { name: "เปิดรูปในพื้นที่ตรวจสอบ" }).click();
-  await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
+  const dialog=page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toContainText("ไม่สามารถเปิดรูปภาพได้");
+  await dialog.getByRole("button",{name:"ลองโหลดรูปอีกครั้ง"}).click();
+  await expect(dialog.getByRole("img")).toHaveJSProperty("naturalWidth",1);
+  expect(imageRequests).toBe(2);
   await page.getByRole("button", { name: "ปิด", exact: true }).click();
+  await expect(dialog.getByRole("img")).toHaveCount(0);
   expect(promptCount).toBe(0);
   expect(routineAccess.every(h=>h["x-moderation-purpose"]===undefined)).toBe(true);
   const originalCard = await page.locator('[data-media="media-1"]').elementHandle();
@@ -147,4 +174,30 @@ test("admin opens routine queues and photos without prompts; general approval is
   expect(promptCount).toBe(1);
   expect(decisions[1]).toEqual({ id: "media-1", status: "released", category: "sensitive", reason: "จัดเป็นเนื้อหาละเอียดอ่อนสำหรับการทดสอบ", revision: 0 });
   await page.screenshot({ path: resolve(screenshotDirectory, testInfo.project.name.includes("mobile") ? "moderation-mobile.png" : "moderation-desktop.png"), fullPage: true });
+});
+
+
+test("private chat photo keeps case-specific authorization and displays a decoded image",async({page})=>{
+  let purpose='',requests=0,prompts=0;
+  await page.route('**/api/social/moderation/media?**',r=>r.fulfill({json:{media:[{media_id:'private-photo',status:'pending',media_purpose:'chat',revision:0,created_at:1790000000,content_type:'image/png',byte_size:69}],hasMore:false}}));
+  await page.route('**/api/social/moderation/media/private-photo',r=>{
+    requests++;
+    purpose=decodeURIComponent(r.request().headers()['x-moderation-purpose']||'');
+    expect(r.request().resourceType()).toBe('fetch');
+    return r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOon3AAAANhAdAA+3YLAAAAAElFTkSuQmCC','base64')});
+  });
+  page.on('dialog',async d=>{prompts++;await d.accept('Specific isolated private evidence review');});
+  await page.goto('/app/moderation.html');
+  await expect(page.locator('#moderation-status')).toContainText('โหลดข้อมูลเรียบร้อยแล้ว');
+  await page.getByRole('button',{name:'รอตรวจ',exact:true}).click();
+  await expect(page.getByRole('button',{name:'เปิดรูปในพื้นที่ตรวจสอบ'})).toBeVisible();
+  expect(requests).toBe(0);
+  await page.getByRole('button',{name:'เปิดรูปในพื้นที่ตรวจสอบ'}).click();
+  const image=page.getByRole('dialog').getByRole('img');
+  await expect(image).toHaveJSProperty('naturalWidth',1);
+  expect(purpose).toBe('Specific isolated private evidence review');
+  expect(prompts).toBe(1);
+  expect(requests).toBe(1);
+  await page.getByRole('button',{name:'ปิด',exact:true}).click();
+  await expect(image).toHaveCount(0);
 });

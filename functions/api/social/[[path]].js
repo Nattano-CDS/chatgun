@@ -1665,6 +1665,8 @@ async function moderationMedia(request, env) {
 }
 
 async function moderationMediaObject(request, env, id) {
+  // Native previews may load only in the same origin; avoid cross-site audit/rate-limit requests.
+  if (["cross-site","same-site"].includes(request.headers.get("sec-fetch-site"))) throw new SocialError("invalid_origin","ไม่สามารถเปิดรูปจากเว็บไซต์อื่นได้",403);
   const { session, purpose } = await moderationAccess(request, env, ["safety_admin"],{defaultPurpose:'routine_admin_profile_media_view'});
   const mediaId = identifier(id, "ไม่พบรูปภาพ");
   const media = await env.DB.prepare(`
@@ -1684,6 +1686,7 @@ async function moderationMediaObject(request, env, id) {
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; sandbox",
     "content-disposition": "inline",
+    "cross-origin-resource-policy": "same-origin",
   } });
 }
 
