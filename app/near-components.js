@@ -12,17 +12,17 @@ window.ChatgunNearComponents = (() => {
   const badge = (person,size=19) => Number(person.identity_verified)===1 ? `<button class="verify-badge" type="button" data-badge-info aria-label="ดูความหมายตรายืนยัน" title="ผ่านการตรวจหลักฐานตัวตน · ไม่ใช่การรับรองพฤติกรรม">${icon('badge',size)}</button>` : '';
   const action = (name, id, text, c, extra = '') => `<button class="${c || ''}" data-action="${name}" data-user="${id}" ${extra}>${text}</button>`;
   const online = (p,id,h) => `<span class="member-online-slot" data-online-user="${h(id||p.user_id||p.other_user_id||'')}"></span>`;
-  function card({person:p,id,relation,incoming,context,html:h,portrait,distance,star,userPlus,canRate,rateDisabled,own=false,messagingEnabled=false}) {
+  function card({person:p,id,relation,incoming,context,html:h,portrait,distance,star,userPlus,canRate,rateDisabled,own=false,messagingEnabled=false,publicCore=false}) {
     const request = !own && (context === 'request' || context === 'sent');
     const body = `<article class="person photo-card person-card" data-person="${h(id)}">
       <a class="card-open" href="/app/people/${encodeURIComponent(id)}" data-person-open="${h(id)}" aria-label="เปิดโปรไฟล์ ${h(p.name)}"></a>
       <div class="card-photo">${portrait(p,false)}</div><div class="photo-shade"></div>
-      ${own ? '<span class="self-card-badge">คุณ</span>' : `<span class="card-distance">${icon('pin',14)}${h(distance)}</span>`}
+      ${own ? '<span class="self-card-badge">คุณ</span>' : publicCore&&!distance ? "" : `<span class="card-distance">${icon('pin',14)}${h(distance)}</span>`}
       ${!own && incoming ? `<button class="incoming-bell" data-show-requests aria-label="${h(p.name)} ส่งคำขอเป็นเพื่อน">${userPlus}<span class="request-dot"></span></button>` : ''}
       <div class="person-details"><div class="person-top"></div>
         <div class="card-name-row"><span class="person-name">${h(p.name)}</span>${online(p,id,h)}${!own&&Number(p.identity_verified)===1?'<span class="verify-badge" role="img" aria-label="ผ่านการตรวจหลักฐานตัวตน · ไม่ใช่การรับรองพฤติกรรม">'+icon('badge',19)+'</span>':''}</div>
         <p class="person-bio">${h(p.bio || 'ยินดีที่ได้รู้จัก')}</p>
-        <div class="rating-line">${!own&&canRate?star:''}${own ? 'โปรไฟล์ของคุณ' : p.rating_count ? Number(p.rating).toFixed(1) : 'ยังไม่มีคะแนน'}</div>
+        ${publicCore&&!own?"":`<div class="rating-line">${!own&&canRate?star:''}${own ? 'โปรไฟล์ของคุณ' : p.rating_count ? Number(p.rating).toFixed(1) : 'ยังไม่มีคะแนน'}</div>`}
       </div></article>`;
     return request ? `<div class="request-card">${body}<div class="request-decisions">${context==='request' ? action('accept',h(id),'ยอมรับ','primary')+action('reject',h(id),'ปฏิเสธ','secondary') : action('cancel',h(id),'ยกเลิกคำขอ','secondary')}</div></div>` : body;
   }
@@ -62,7 +62,7 @@ window.ChatgunNearComponents = (() => {
       ${brand('โปรไฟล์','profile-page-brand')}
       <div class="full-profile-info"><div class="full-name-row"><h1>${h(p.name)}</h1>${online(p,c.id,h)}${badge(p,25)}</div>
         <p class="full-bio">${h(p.bio||'ยังไม่ได้เขียน Bio')}</p>
-        <div class="profile-facts"><span>${h(p.gender||'ไม่ระบุเพศ')}</span>${p.distance!=null?`<span>${icon('pin',15)}${h(c.distance)}</span>`:''}<span>${c.star}${score(c)}</span></div>
+        <div class="profile-facts">${c.config.publicSocialCore?"":`<span>${h(p.gender||'ไม่ระบุเพศ')}</span>`}${p.distance!=null?`<span>${icon('pin',15)}${h(c.distance)}</span>`:''}${c.config.publicSocialCore?"":`<span>${c.star}${score(c)}</span>`}</div>
         <div class="profile-interests">${chips(c)}</div>
         <div class="full-profile-actions">${primary(c)}${c.config.mediaUploadEnabled?`<button class="profile-gallery-button" data-profile-gallery>${c.grid}Gallery <span>${c.photos.filter(p=>p.visibility==='public').length}</span></button>${albumIconButton(c)}`:''}${c.canRate ? action('rate',h(c.id),c.star,'profile-rate',`aria-label="ให้คะแนน" ${c.rateDisabled?'disabled':''}`):''}</div>
         ${peopleActions(c,true)}

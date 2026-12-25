@@ -20,16 +20,16 @@
       <h1 id="acceptance-title">ยืนยันก่อนเริ่มใช้งาน</h1>
       <p class="intro" id="acceptance-intro">โปรดอ่านและยืนยันข้อมูลก่อนเริ่มใช้งาน การยืนยันอายุเป็นการแจ้งด้วยตนเอง ไม่ใช่การตรวจสอบอายุจริง</p>
       <form id="acceptance-form">
-        <label class="confirmation" id="adult-confirmation-row">
+        <label class="confirmation" id="adult-confirmation-row" hidden>
           <input id="adult-confirmation" name="adult" type="checkbox" required>
-          <span id="adult-confirmation-copy">ข้าพเจ้าขอยืนยันว่ามีอายุ 18 ปีบริบูรณ์ขึ้นไป</span>
+          <span id="adult-confirmation-copy"></span>
         </label>
         <label class="confirmation">
           <input id="policy-confirmation" name="policy" type="checkbox" required>
           <span>ข้าพเจ้ายอมรับ<a href="/terms.html" target="_blank" rel="noopener">ข้อกำหนดการใช้บริการ</a>และรับทราบ<a href="/privacy.html" target="_blank" rel="noopener">นโยบายความเป็นส่วนตัว</a> รวมถึง<a href="/beta-notice.html" target="_blank" rel="noopener">คำชี้แจง Beta</a></span>
         </label>
         <p id="message" class="auth-message" role="status" aria-live="polite"></p>
-        <button class="auth-primary continue" type="submit">ยอมรับและดำเนินการต่อ</button>
+        <button class="auth-primary continue" id="acceptance-submit" type="submit" disabled>ยอมรับและดำเนินการต่อ</button>
         <button id="decline" class="auth-secondary decline" type="button">ไม่ยอมรับและออกจากระบบ</button>
       </form>
       <p class="safety-note">การยืนยันด้วยตนเองไม่อนุญาตให้เข้าถึงเนื้อหาที่ต้องมีการตรวจสอบอายุหรือการยืนยันตัวตนเพิ่มเติม</p>

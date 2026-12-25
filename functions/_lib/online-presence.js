@@ -1,7 +1,7 @@
 import {eligibleSql,unblockedSql} from './social-permissions.js';
 export const ONLINE_TTL_SECONDS = 90;
 
-export async function onlineStatuses(db,viewer,targets,now=Math.floor(Date.now()/1000)) {
+export async function onlineStatuses(db,viewer,targets,now=Math.floor(Date.now()/1000),publicCore=false) {
   const ids=[...new Set(targets)];
   if(ids.length>50)throw new Error('too_many_presence_targets');
   const result=Object.fromEntries(ids.map(id=>[id,false]));
@@ -9,7 +9,7 @@ export async function onlineStatuses(db,viewer,targets,now=Math.floor(Date.now()
   const rows=await db.prepare(`SELECT p.user_id FROM member_profiles p
     JOIN member_presence_preferences pref ON pref.user_id=p.user_id AND pref.show_online=1
     WHERE p.user_id IN (${ids.map(()=>'?').join(',')}) AND p.discovery_visible=1
-    AND ${eligibleSql('p.user_id')} AND ${eligibleSql('?')}
+    AND ${eligibleSql('p.user_id',publicCore)} AND ${eligibleSql('?',publicCore)}
     AND ${unblockedSql('?','p.user_id')}
     AND EXISTS(SELECT 1 FROM member_presence_leases lease
       JOIN sessions s ON s.token_hash=lease.session_token_hash AND s.user_id=lease.user_id

@@ -1,5 +1,11 @@
 // SQL predicates are constants composed only with source-owned aliases, never input.
-export function eligibleSql(alias) {
+export function eligibleSql(alias, publicCore = false) {
+  const current = publicCore ? ` AND EXISTS(SELECT 1 FROM account_acceptances sa WHERE sa.user_id=eu.id
+    AND sa.adult_notice_version='adult-public-21plus-social-v1' AND sa.terms_version='terms-public-social-v1'
+    AND sa.privacy_version='privacy-public-social-v1')
+    AND EXISTS(SELECT 1 FROM age_assurance_events se WHERE se.user_id=eu.id
+    AND se.notice_version='adult-public-21plus-social-v1' AND se.age_band='adult_18_plus'
+    AND se.method='self_declaration' AND se.revoked_at IS NULL)` : '';
   return `EXISTS(SELECT 1 FROM users eu JOIN member_profiles ep ON ep.user_id=eu.id
     JOIN age_assurance_events ea ON ea.id=ep.age_assurance_id AND ea.user_id=eu.id
     WHERE eu.id=${alias} AND eu.status='active' AND eu.account_state='active'
@@ -7,18 +13,18 @@ export function eligibleSql(alias) {
       AND NOT EXISTS(SELECT 1 FROM member_age_safety_holds age_hold WHERE age_hold.user_id=eu.id
         AND (age_hold.state='held' OR age_hold.age_band<>'20_plus'))
       AND NOT EXISTS(SELECT 1 FROM beta_enrollments eb WHERE eb.user_id=eu.id AND eb.status='revoked')
-      AND NOT EXISTS(SELECT 1 FROM beta_account_restrictions restriction WHERE restriction.user_id=eu.id AND restriction.status='active'))`;
+      AND NOT EXISTS(SELECT 1 FROM beta_account_restrictions restriction WHERE restriction.user_id=eu.id AND restriction.status='active')${current})`;
 }
 export function unblockedSql(a,b) {
   return `NOT EXISTS(SELECT 1 FROM social_blocks sb WHERE
     (sb.blocker_user_id=${a} AND sb.blocked_user_id=${b}) OR
     (sb.blocker_user_id=${b} AND sb.blocked_user_id=${a}))`;
 }
-export async function canContact(db, viewer, target, {send=true, friendsOnly=false}={}) {
+export async function canContact(db, viewer, target, {send=true, friendsOnly=false, publicCore=false}={}) {
   if (!target || viewer===target) return false;
   return Boolean(await db.prepare(`SELECT 1 ok FROM member_profiles p WHERE p.user_id=?
-    AND (?=0 OR p.direct_messages_enabled=1) AND ${eligibleSql('p.user_id')}
-    AND ${eligibleSql('?')} AND ${unblockedSql('?','p.user_id')}
+    AND (?=0 OR p.direct_messages_enabled=1) AND ${eligibleSql('p.user_id', publicCore)}
+    AND ${eligibleSql('?', publicCore)} AND ${unblockedSql('?','p.user_id')}
     AND (?=0 OR EXISTS(SELECT 1 FROM social_relationships relationship
       WHERE relationship.status='accepted' AND (
         (relationship.user_low=? AND relationship.user_high=p.user_id)

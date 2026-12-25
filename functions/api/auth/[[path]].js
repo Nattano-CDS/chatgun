@@ -1,3 +1,4 @@
+import { publicSocialCoreMode } from '../../_lib/admission-screen.js';
 import { constantTimeEqual, hmac, randomOtp, randomToken, safeUuid, sha256 } from "../../_lib/crypto.js";
 import { enabledOAuthProviders } from "../../_lib/oauth-provider-gates.js";
 import { adultDeclarationRequired, adultNoticeMinimumAge, ageDeclarationCookie, clearAgeDeclaration, priorAdultDeclaration, publicRegistrationEnabled, verifiedAgeDeclaration } from "../../_lib/admission-screen.js";
@@ -529,6 +530,11 @@ async function acceptRequirements(request, env) {
         )
       `).bind(safeUuid(), session.user_id, versions.adultNotice, timestamp,
         session.user_id, versions.adultNotice),
+      ...(publicSocialCoreMode(env) ? [
+        env.DB.prepare("UPDATE member_profiles SET discovery_visible=0,latitude=NULL,longitude=NULL,accuracy=NULL,located_at=NULL WHERE user_id=?").bind(session.user_id),
+        env.DB.prepare("DELETE FROM member_presence_preferences WHERE user_id=?").bind(session.user_id),
+        env.DB.prepare("DELETE FROM member_presence_leases WHERE user_id=?").bind(session.user_id),
+      ] : []),
       env.DB.prepare(`
         UPDATE users SET account_state = ?, updated_at = ?
         WHERE id = ? AND status = 'active' AND account_state != 'disabled'

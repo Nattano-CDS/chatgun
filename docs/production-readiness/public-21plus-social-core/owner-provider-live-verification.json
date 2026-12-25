@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-25",
+  "timezone": "Asia/Bangkok",
+  "sourceSha": "c019035588bb90880f6c0a4b5cc733b7c1c56b8a",
+  "productionDeployment": "d854e2de-d6ce-4f23-bc9a-5b6621cf6f1f",
+  "lineOwnerLogin": true,
+  "googleOwnerLogin": true,
+  "sameOwnerAccount": true,
+  "ownerAcceptedCurrentPolicy": true,
+  "memberAppOpened": true,
+  "newPublicRegistrationTested": false,
+  "realNewAccountDeletionTested": false,
+  "evidence": "Existing owner manually accepted 21+ notice and policies, chose Google and gave consent in existing browser. Read-only D1 aggregate for active moderation-admin identities returned Google and LINE. Live member app opened; standalone protected Admin route showed Cloudflare Access login. No account or message seeded. Existing-account Google OAuth and LINE confirmed; new-account and deletion flows are synthetic only until a genuine new user completes them."
+}
