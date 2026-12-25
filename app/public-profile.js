@@ -143,7 +143,7 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
       target?.focus({preventScroll:true});
     }
   }
-  let avatarSignature="",gallerySignature="";
+  let avatarSignature="",gallerySignature="",avatarRetryAt=0;
   function render(){
     const state=getState(), p=state.profile;
     if(!p)return;
@@ -153,11 +153,12 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
     const avatar=$('cg-profile-avatar');
     const chosen=canUseGallery()?state.myGallery.find(i=>i.selected&&i.review_status==='released'):null;
     const nextAvatar=JSON.stringify([p.name,chosen?.id]);
-    if(nextAvatar!==avatarSignature){
-      avatarSignature=nextAvatar;avatar.textContent=Array.from(p.name||'C')[0]||'C';
+    if(nextAvatar!==avatarSignature||(avatarRetryAt>0&&Date.now()>=avatarRetryAt)){
+      avatarSignature=nextAvatar;avatarRetryAt=0;avatar.textContent=Array.from(p.name||'C')[0]||'C';
       if(chosen){
-        const img=document.createElement('img');img.alt='';img.src=mediaUrl(chosen.id);avatar.replaceChildren(img);
-        img.addEventListener('error',()=>{if(avatarSignature===nextAvatar)avatar.textContent=Array.from(p.name||'C')[0]||'C';},{once:true});
+        const img=document.createElement('img');img.alt='';
+        img.addEventListener('error',()=>{if(avatarSignature===nextAvatar&&avatar.contains(img)){avatar.textContent=Array.from(p.name||'C')[0]||'C';avatarRetryAt=Date.now()+30000;}},{once:true});
+        avatar.replaceChildren(img);img.src=mediaUrl(chosen.id);
       }
     }
     $('cg-profile-friend-count').textContent=String(state.relationships.filter(r=>r.status==='accepted').length);

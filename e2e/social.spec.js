@@ -553,7 +553,9 @@ test('approved public text-social shell shows the usable features without reques
 });
 
 test('public profile gallery adds phone photos, shows moderation status, selects and removes through isolated APIs',async({page})=>{
-  const {ONE_PIXEL_PNG,ONE_PIXEL_JPEG}=await import('../test/helpers/image.js');
+  const {ONE_PIXEL_PNG}=await import('../test/helpers/image.js');
+  // A fully decodable baseline JPEG, not the structural sanitizer fixture.
+  const validJpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAYABgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAMH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AgQGtqgAAAAAP/9k=','base64');
   const requests=[];
   let photos=[];
   // Inspect the actual fetch body at its browser boundary too. WebKit's
@@ -573,7 +575,7 @@ test('public profile gallery adds phone photos, shows moderation status, selects
   await page.route('**/api/social/relationships',r=>r.fulfill({json:{relationships:[]}}));
   await page.route('**/api/social/public-gallery**',async r=>{
     const req=r.request(),url=new URL(req.url());requests.push(req.method()+' '+url.pathname);
-    if(url.pathname.includes('/media/'))return r.fulfill({contentType:'image/jpeg',body:Buffer.from(ONE_PIXEL_JPEG)});
+    if(url.pathname.includes('/media/'))return r.fulfill({contentType:'image/jpeg',body:validJpeg});
     if(req.method()==='GET')return r.fulfill({json:{photos,limit:12}});
     if(req.headers()['content-type']==='image/jpeg'){
       const payload=req.postDataBuffer();if(payload){expect(payload.byteLength).toBeLessThanOrEqual(512*1024);expect([...payload.subarray(0,3)]).toEqual([255,216,255]);}
@@ -584,7 +586,6 @@ test('public profile gallery adds phone photos, shows moderation status, selects
     if(b.action==='delete')photos=photos.filter(p=>p.id!==b.id);
     return r.fulfill({json:{ok:true}});
   });
-  await page.setViewportSize({width:390,height:844});
   await page.goto('/app/?tab=profile');
   await expect(page.locator('#cg-photo-add')).toBeEnabled();
   await page.locator('#cg-photo-add').click();await expect(page.locator('#cg-profile-upload-dialog')).toBeVisible();
@@ -599,9 +600,11 @@ test('public profile gallery adds phone photos, shows moderation status, selects
   photos=[{id:'p1',review_status:'released',selected:false}];
   await page.locator('#primary-nav [data-tab=near]').click();await page.locator('#primary-nav [data-tab=profile]').click();
   await expect(page.locator('#cg-profile-gallery img')).toHaveCount(1);
+  await expect.poll(()=>page.locator('#cg-profile-gallery img').evaluate(img=>img.complete&&img.naturalWidth)).toBe(24);
   await page.locator('[data-cg-photo="p1"]').click();
   await page.locator('[data-cg-photo-action="select"]').click();
   await expect(page.locator('#cg-profile-avatar img')).toHaveCount(1);
+  await expect.poll(()=>page.locator('#cg-profile-avatar img').evaluate(img=>img.complete&&img.naturalWidth)).toBe(24);
   await page.locator('[data-cg-photo="p1"]').click();page.once('dialog',d=>d.accept());await page.locator('[data-cg-photo-action="delete"]').click();
   await expect(page.locator('#cg-profile-gallery [data-cg-photo]')).toHaveCount(0);
   expect(requests).toContain('POST /api/social/public-gallery');
