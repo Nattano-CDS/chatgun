@@ -216,7 +216,7 @@ function renderPeople() {
   $("#people-count").textContent = people.length;
   const pages = Math.max(1, Math.ceil(people.length / 16));
   state.discoveryPage = Math.min(state.discoveryPage, pages);
-  const visible = people.slice((state.discoveryPage - 1) * 16, state.discoveryPage * 16), columns = innerWidth >= 1400 ? 4 : innerWidth <= 1100 ? 2 : 3, ad = state.config?.publicSocialCore ? "" : '<div class="discovery-ad" aria-label="พื้นที่โฆษณา"><span>โฆษณา</span><small>พื้นที่โฆษณา · ยังไม่ได้เชื่อมผู้ให้บริการโฆษณา</small></div>', self = state.profile && state.profile.user_id === state.account?.user?.id ? state.profile : null, cards = [...self ? [self] : [], ...visible], empty = `<div class="empty"><h2>${state.locationFresh ? "ยังไม่พบคนที่ตรงกับการค้นหา" : "เปิดตำแหน่งเพื่อค้นหาเพื่อน"}</h2><p>${state.config?.publicSocialCore ? "ChatGun ใช้ตำแหน่งโดยประมาณ แสดงเฉพาะสมาชิกที่เปิดการค้นหา และไม่เปิดเผยพิกัดจริง" : "ChatGun ไม่แสดงพิกัดจริง และรับเฉพาะตำแหน่งที่มีความแม่นยำไม่เกิน 50 เมตร"}</p><button class="primary" data-clear-filters>ล้างตัวกรอง</button></div>`;
+  const visible = people.slice((state.discoveryPage - 1) * 16, state.discoveryPage * 16), columns = innerWidth >= 1400 ? 4 : innerWidth <= 1100 ? 2 : 3, ad = state.config?.publicSocialCore ? "" : '<div class="discovery-ad" aria-label="พื้นที่โฆษณา"><span>โฆษณา</span><small>พื้นที่โฆษณา · ยังไม่ได้เชื่อมผู้ให้บริการโฆษณา</small></div>', self = state.profile && state.profile.user_id === state.account?.user?.id ? state.profile : null, cards = [...self ? [self] : [], ...visible], empty = `<div class="empty"><h2>${state.locationFresh ? "ยังไม่พบคนที่ตรงกับการค้นหา" : state.locationPublicationEnabled&&state.locationWatch!==null ? "กำลังอัปเดตตำแหน่ง" : state.locationPublicationEnabled ? "อัปเดตตำแหน่งเพื่อค้นหาเพื่อน" : "เปิดตำแหน่งเพื่อค้นหาเพื่อน"}</h2><p>${state.config?.publicSocialCore ? "ChatGun ใช้ตำแหน่งโดยประมาณ แสดงเฉพาะสมาชิกที่เปิดการค้นหา และไม่เปิดเผยพิกัดจริง" : "ChatGun ไม่แสดงพิกัดจริง และรับเฉพาะตำแหน่งที่มีความแม่นยำไม่เกิน 50 เมตร"}</p><button class="primary" data-clear-filters>ล้างตัวกรอง</button></div>`;
   $("#people-grid").innerHTML = cards.map((person, i) => `${i === columns * 2 ? ad : ""}${personCard(person)}`).join("") + (visible.length ? ad : empty), $("#people-count").title = "จำนวนสมาชิกอื่นที่ตรงตัวกรอง ไม่รวมทางลัดโปรไฟล์ของคุณ", $("#people-count").setAttribute("aria-label", `สมาชิกอื่น ${people.length} คน ไม่รวมโปรไฟล์ของคุณ`), $("#discovery-pagination").hidden = !people.length, $("#discovery-pagination").innerHTML = `<button class="secondary" data-discovery-page="${state.discoveryPage - 1}" ${state.discoveryPage === 1 ? "disabled" : ""}>ก่อนหน้า</button><span aria-live="polite">หน้า ${state.discoveryPage} / ${pages}</span><button class="secondary" data-discovery-page="${state.discoveryPage + 1}" ${state.discoveryPage === pages ? "disabled" : ""}>ถัดไป</button>`;
 }
 function renderRelationships() {
@@ -329,6 +329,7 @@ async function loadPeople(append=false) {
   if (!state.config.publicDiscoveryEnabled) {
     state.people = [];
     $("#location-toggle").disabled = true;
+    syncLocationControls();
     renderPeople();
     $("#people-grid .empty").innerHTML = '<h2>ระยะทดสอบโปรไฟล์ของคุณ</h2><p>การค้นหาสมาชิกและการเผยแพร่ตำแหน่งยังไม่เปิดใช้งาน</p>';
     return;
@@ -377,12 +378,17 @@ function locationPayload(coords) {
 }
 function syncLocationControls() {
   const enabled=state.locationPublicationEnabled, fresh=state.locationFresh;
+  // Wait for the member's acknowledged preference; an optimistic opt-in is not
+  // enough to hide the first-time permission controls. Once saved, keep the
+  // banner out of Discovery, even while a temporary location lease is stale.
+  const acknowledged=enabled&&Number(state.profile?.discovery_visible)===1;
+  $("#location-banner").hidden=!state.profile||acknowledged;
   $("#location-banner").classList.toggle("active", enabled);
   $("#location-toggle").textContent=enabled?"ปิดตำแหน่ง":"เปิดตำแหน่ง";
   // If a temporary browser permission expired, do not trigger another system
   // prompt on reload. Keep the prior short-lived server lease until it expires;
   // then offer an explicit, user-initiated update while preserving the off switch.
-  $("#location-resume").hidden=!(enabled&&!fresh&&state.locationWatch===null&&state.config?.publicDiscoveryEnabled);
+  $("#location-resume").hidden=!(acknowledged&&!fresh&&state.locationWatch===null&&state.config?.publicDiscoveryEnabled);
 }
 async function updateLocation({ resume = !1, userInitiated = !resume } = {}) {
   const button = $("#location-toggle");

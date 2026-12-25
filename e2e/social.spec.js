@@ -95,9 +95,11 @@ test('approved location publication resumes after refresh and survives transient
   await page.goto('/app/');
   await expect.poll(() => actions.filter(action => action === 'location').length).toBe(1);
   await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
   await page.reload();
   await expect.poll(() => actions.filter(action => action === 'location').length).toBe(2);
   await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
   expect(actions).not.toContain('hide');
 });
 
@@ -119,17 +121,20 @@ test('refresh with an existing location lease does not request temporary browser
   await page.goto('/app/');
   await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
   await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
   await expect(page.locator('#location-resume')).toBeHidden();
   expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
   await page.reload();
   await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
   await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
   expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
   expect(actions).toEqual([]);
   fresh=false;
   await page.reload();
   await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
   await expect(page.locator('#location-resume')).toBeVisible();
+  await expect(page.locator('#location-banner')).toBeHidden();
   expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
   await page.locator('#location-resume').click();
   expect(await page.evaluate(()=>window.__locationReads)).toBe(1);
@@ -146,10 +151,53 @@ test('a granted browser permission does not reactivate a server-disabled locatio
   await page.goto('/app/');
   await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
   await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeVisible();
   await page.reload();
   await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
   await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeVisible();
   expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+});
+
+test('opening Location hides the entire banner, and the real privacy control can turn it off',async({page})=>{
+  let enabled=false, locatedAt=null;
+  const actions=[];
+  await page.route('**/api/social/config',r=>r.fulfill({json:{...config,publicSocialCore:true,ratingsEnabled:false,mediaUploadEnabled:false,onlineStatusEnabled:false}}));
+  const profile=()=>({user_id:'me',name:'Local test member',bio:'',interests:'',gender:'ไม่ระบุ',discovery_visible:enabled?1:0,located_at:locatedAt});
+  await page.route('**/api/social/profile',route=>{
+    if(route.request().method()==='POST'&&route.request().postDataJSON().action==='hide'){actions.push('profile-hide');enabled=false;locatedAt=null;}
+    return route.fulfill({json:{profile:profile()}});
+  });
+  await page.route('**/api/social/discovery**',route=>{
+    if(route.request().method()==='POST'){const action=route.request().postDataJSON().action;actions.push(action);enabled=action==='location';locatedAt=enabled?Math.floor(Date.now()/1000):null;return route.fulfill({json:{profile:profile()}});}
+    return route.fulfill({json:{locationFresh:enabled,people:[]}});
+  });
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+      watchPosition(success){setTimeout(()=>success({coords:{latitude:13.75,longitude:100.5,accuracy:10}}),10);return 1;},
+      clearWatch(){},getCurrentPosition(success){success({coords:{latitude:13.75,longitude:100.5,accuracy:10}});}
+    }});
+  });
+  await page.goto('/app/');
+  await expect(page.locator('#location-banner')).toBeVisible();
+  await page.locator('#location-toggle').click();
+  await expect.poll(()=>actions.includes('location')).toBe(true);
+  await expect(page.locator('#location-banner')).toBeHidden();
+  await expect(page.locator('#location-resume')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-banner')).toBeHidden();
+  await page.locator('#primary-nav [data-tab=profile]').click();
+  await page.locator('#cg-profile-menu').click();
+  await expect(page.locator('#public-profile-settings #hide-discovery')).toBeVisible();
+  await page.locator('#hide-discovery').click();
+  await expect.poll(()=>actions.includes('profile-hide')).toBe(true);
+  await page.locator('#primary-nav [data-tab=near]').click();
+  await expect(page.locator('#location-banner')).toBeVisible();
+  await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  await page.reload();
+  await expect(page.locator('#location-banner')).toBeVisible();
 });
 
 test('mobile software keyboard leaves no navigation-sized gap below the chat composer', async ({ page }) => {

@@ -93,13 +93,12 @@
         <div id="discovery-control-storage" hidden></div>
 
         <div id="near-tab" class="tab-view">
-          <section id="location-banner" class="location-banner">
+          <section id="location-banner" class="location-banner" hidden>
             <span class="location-icon">⌖</span>
             <div><strong>ค้นหาคนใกล้คุณ</strong><p>ตำแหน่งจริงไม่แสดงต่อสมาชิก และจะล้างเมื่อปิดการค้นหา</p></div>
             <button id="location-toggle" class="lime">เปิดตำแหน่ง</button>
-            <button id="location-resume" class="lime" type="button" hidden>อัปเดตตำแหน่ง</button>
           </section>
-          <div class="section-heading"><h2>คนใกล้คุณ <span id="people-count">0</span></h2></div>
+          <div class="section-heading"><h2>คนใกล้คุณ <span id="people-count">0</span></h2><button id="location-resume" class="secondary" type="button" hidden>อัปเดตตำแหน่ง</button></div>
           <div id="people-grid" class="people-grid near-components"></div>
           <nav id="discovery-pagination" class="discovery-pagination" aria-label="หน้ารายชื่อเพื่อน"></nav>
           <button id="discovery-more" class="secondary" type="button" hidden>โหลดรายชื่อเพิ่มเติม</button>
