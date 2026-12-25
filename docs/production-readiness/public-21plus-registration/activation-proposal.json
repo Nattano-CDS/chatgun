@@ -13,8 +13,8 @@
     "qualifiedReviewConfirmedByOwner": false,
     "providerConsoleChecks": {
       "line": "currently enabled",
-      "google": "production callback verified; external testing",
-      "facebook": "developer login pending"
+      "google": "production callback verified; External / In production as of 2026-12-25 (project-wide, no UAT/Preview site configuration changed; actual consent flow pending)",
+      "facebook": "deferred; linked to PiggyPrice business portfolio; business verification outstanding; excluded from allowlist"
     },
     "genuineProviderSmokeTests": false,
     "profileDataMinimizationVerified": false,
@@ -23,7 +23,7 @@
   },
   "proposedProductionVariables": {
     "OAUTH_LOGIN_ENABLED": "true",
-    "OAUTH_ENABLED_PROVIDERS": "line,google,facebook",
+    "OAUTH_ENABLED_PROVIDERS": "line,google",
     "ADULT_NOTICE_VERSION": "adult-public-21plus-v1",
     "TERMS_VERSION": "terms-public-v1",
     "PRIVACY_VERSION": "privacy-public-v1",
@@ -48,5 +48,5 @@
     "IDENTITY_VERIFICATION_ENABLED": "false",
     "DEMO_MODE_ENABLED": "false"
   },
-  "preserve": "all other production variables, encrypted bindings, D1 schema 21, R2, Cloudflare Access, automatic deployment pause; do not apply from this file"
+  "preserve": "all other production variables, encrypted bindings, D1 schema 21, R2, Cloudflare Access, automatic deployment pause; do not apply from this file; PiggyPrice application and credentials remain unchanged"
 }
