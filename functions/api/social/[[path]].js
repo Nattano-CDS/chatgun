@@ -6,7 +6,7 @@ import { getSession, hasRecentAuthentication, rateLimit, requireCsrf, unixTime }
 import { RequestError, failure, json, readJson, requireSameOrigin } from "../../_lib/http.js";
 import { sanitizeImage } from "../../_lib/image.js";
 import { acceptanceFlowEnabled, currentAcceptance } from "../../_lib/acceptance.js";
-import { publicAccountOnlyMode, publicRegistrationEnabled } from "../../_lib/admission-screen.js";
+import { publicAccountOnlyMode, publicRegistrationEnabled, publicSocialCoreMode } from "../../_lib/admission-screen.js";
 import { selfDeclaredAdult } from "../../_lib/age.js";
 import { requireCloudflareAdminAccess } from "../../_lib/cloudflare-admin-access.js";
 import { standaloneAdminEnabled, adminAccessContext, getAdminAccessSession, startAdminAccessSession, adminCsrfValid, logAdminAccessFailure } from '../../_lib/cloudflare-admin-session.js';
@@ -46,7 +46,7 @@ function enabled(value) {
 }
 
 function contactPolicy(env, options = {}) {
-  return { friendsOnly: enabled(env.FRIEND_REQUESTS_ENABLED), ...options };
+  return { friendsOnly: enabled(env.FRIEND_REQUESTS_ENABLED), publicCore: publicSocialCoreMode(env), ...options };
 }
 
 function queuePage(request,limit=50){
@@ -58,7 +58,7 @@ function queueResult(rows,key,paging){const items=rows.results||[];return json({
 function betaTargetSql(env,alias){return enabled(env.BETA_ENROLLMENT_REQUIRED)?`EXISTS(SELECT 1 FROM beta_enrollments admitted WHERE admitted.user_id=${alias} AND admitted.status='active')`:'1';}
 async function requireBetaTarget(env,id){if(enabled(env.BETA_ENROLLMENT_REQUIRED)&&!await env.DB.prepare("SELECT 1 ok FROM beta_enrollments WHERE user_id=? AND status='active'").bind(id).first())throw new SocialError('not_found','ไม่พบสมาชิกที่มีสิทธิ์เข้าร่วม',404);}
 async function safeOnlineStatuses(env,viewer,targets){
-  if(!enabled(env.BETA_ENROLLMENT_REQUIRED))return onlineStatuses(env.DB,viewer,targets);
+  if(!enabled(env.BETA_ENROLLMENT_REQUIRED))return onlineStatuses(env.DB,viewer,targets,undefined,publicSocialCoreMode(env));
   const unique=[...new Set(targets)];if(!unique.length)return{};
   const admitted=await env.DB.prepare(`SELECT user_id FROM beta_enrollments WHERE status='active' AND user_id IN (${unique.map(()=>'?').join(',')})`).bind(...unique).all();
   return{...Object.fromEntries(unique.map(id=>[id,false])),...await onlineStatuses(env.DB,viewer,(admitted.results||[]).map(r=>r.user_id))};
@@ -150,7 +150,7 @@ async function releaseMediaUpload(db, userId, category, idempotencyKey, timestam
 async function uploadQuotas(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env);
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   const timestamp = unixTime();
   const window = bangkokUploadWindow(timestamp * 1000);
   const staleBefore = timestamp - MEDIA_UPLOAD_RESERVATION_SECONDS;
@@ -277,11 +277,21 @@ async function profileFor(db, userId) {
   `).bind(userId).first();
 }
 
-async function requireProfile(db, userId) {
+async function requireProfile(db, userId, env) {
   const profile = await profileFor(db, userId);
   if (!profile) throw new SocialError("onboarding_required", "กรุณาสร้างโปรไฟล์ก่อน", 403);
-  if(!await db.prepare(`SELECT 1 ok WHERE ${eligibleSql('?')}`).bind(userId).first()) throw new SocialError('account_ineligible','บัญชีนี้ยังไม่มีสิทธิ์ใช้ฟีเจอร์สังคม',403);
+  if(!await db.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(userId).first()) throw new SocialError('account_ineligible','บัญชีนี้ยังไม่มีสิทธิ์ใช้ฟีเจอร์สังคม',403);
   return profile;
+}
+
+// Never expose legacy sensitive fields, portraits, ratings, or identity badges
+// during the text-only public release, even if those rows already exist.
+function coreVisible(env, profile) {
+  if (!profile || !publicSocialCoreMode(env)) return profile;
+  const result={...profile};
+  for (const [key,value] of Object.entries({gender:'ไม่ระบุ',selected_photo_id:null,
+    identity_verified:0,rating:null,rating_count:0})) if (key in result) result[key]=value;
+  return result;
 }
 
 function accountOnlyProfile(profile) {
@@ -360,6 +370,7 @@ async function config(env) {
   const accountOnly = publicAccountOnlyMode(env);
   return json({
     ...(accountOnly ? { publicAccountOnly: true } : {}),
+    ...(publicSocialCoreMode(env) ? {publicSocialCore:true} : {}),
     socialAppEnabled,
     adultOnboardingEnabled,
     ageAssuranceModel: adultOnboardingEnabled ? "post_oauth_self_declaration_without_date_of_birth" : null,
@@ -390,7 +401,7 @@ async function config(env) {
 async function onlinePresence(request,env) {
   capability(env,'SOCIAL_APP_ENABLED');capability(env,'PRESENCE_ENABLED');
   const session=await authenticated(request,env,{csrf:request.method==='POST'});
-  await requireProfile(env.DB,session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if(request.method==='GET') {
     await limited(env,'online_read_minute',session.user_id,120,60);
     const raw=new URL(request.url).searchParams.get('users')||'';
@@ -450,7 +461,7 @@ async function memberOnboarding(request, env) {
   await limited(env, "adult_onboarding_user_hour", session.user_id, 5, 3600);
   const body = await readJson(request);
   const name = cleanText(body.name || session.display_name, 50, { required: true });
-  const gender = !accountOnly && ALLOWED_GENDERS.has(body.gender) ? body.gender : "ไม่ระบุ";
+  const gender = !accountOnly && !publicSocialCoreMode(env) && ALLOWED_GENDERS.has(body.gender) ? body.gender : "ไม่ระบุ";
   const bio = accountOnly ? "" : cleanText(body.bio, 250);
   const interests = accountOnly ? "" : cleanText(body.interests, 100);
   const timestamp = unixTime();
@@ -505,7 +516,7 @@ async function memberOnboarding(request, env) {
     `).bind(timestamp, session.user_id),
   ]);
   const created = await profileFor(env.DB, session.user_id);
-  return json({ profile: accountOnly ? accountOnlyProfile(created) : created }, 201);
+  return json({ profile: accountOnly ? accountOnlyProfile(created) : coreVisible(env,created) }, 201);
 }
 
 async function getProfile(request, env) {
@@ -517,8 +528,8 @@ async function getProfile(request, env) {
   }
   if (target !== session.user_id) {
     await requireBetaTarget(env,target);
-    await requireProfile(env.DB,session.user_id);
-    if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?')}`).bind(target).first()) throw new SocialError('not_found','ไม่พบโปรไฟล์',404);
+    await requireProfile(env.DB, session.user_id, env);
+    if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(target).first()) throw new SocialError('not_found','ไม่พบโปรไฟล์',404);
     if (await isBlocked(env.DB, session.user_id, target)) {
       throw new SocialError("not_found", "ไม่พบโปรไฟล์", 404);
     }
@@ -526,22 +537,22 @@ async function getProfile(request, env) {
       SELECT 1 visible FROM member_profiles
       WHERE user_id = ? AND discovery_visible = 1 AND located_at > ?
     `).bind(target, unixTime() - LOCATION_FRESH_SECONDS).first());
-    if (!visible && !await canContact(env.DB, session.user_id, target, contactPolicy(env)) && !await albumGrant(env.DB,session.user_id,target)) {
+    if (!visible && !await canContact(env.DB, session.user_id, target, contactPolicy(env,{send:false})) && (publicSocialCoreMode(env) || !await albumGrant(env.DB,session.user_id,target))) {
       throw new SocialError("not_found", "ไม่พบโปรไฟล์", 404);
     }
   }
   const profile = await profileFor(env.DB, target);
   if (!profile) throw new SocialError("not_found", "ไม่พบโปรไฟล์", 404);
   if (publicAccountOnlyMode(env)) return json({ profile: accountOnlyProfile(profile) });
-  if (target !== session.user_id) profile.selected_photo_id=await publicPortrait(env.DB,profile.selected_photo_id,target);
+  if (target !== session.user_id && !publicSocialCoreMode(env)) profile.selected_photo_id=await publicPortrait(env.DB,profile.selected_photo_id,target);
   profile.is_online=enabled(env.PRESENCE_ENABLED)?(await safeOnlineStatuses(env,session.user_id,[target]))[target]:false;
-  return json({ profile: visibleProfile(profile, target === session.user_id) });
+  return json({ profile: visibleProfile(coreVisible(env,profile), target === session.user_id) });
 }
 
 async function updateProfile(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env, { csrf: true });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   await limited(env, "profile_write_user_hour", session.user_id, 30, 3600);
   const body = await readJson(request);
   const timestamp = unixTime();
@@ -560,7 +571,7 @@ async function updateProfile(request, env) {
       .bind(body.enabled?1:0,timestamp,session.user_id).run();
   } else if (body.action === "edit") {
     const name = cleanText(body.name, 50, { required: true });
-    const gender = ALLOWED_GENDERS.has(body.gender) ? body.gender : "ไม่ระบุ";
+    const gender = !publicSocialCoreMode(env) && ALLOWED_GENDERS.has(body.gender) ? body.gender : "ไม่ระบุ";
     const current = await profileFor(env.DB, session.user_id);
     const statements = [accountOnly
       ? env.DB.prepare("UPDATE member_profiles SET name = ?, updated_at = ? WHERE user_id = ?").bind(name, timestamp, session.user_id)
@@ -596,14 +607,14 @@ async function updateProfile(request, env) {
     throw new SocialError("invalid_action", "คำขอไม่ถูกต้อง");
   }
   const updated = await profileFor(env.DB, session.user_id);
-  return json({ profile: accountOnly ? accountOnlyProfile(updated) : updated });
+  return json({ profile: accountOnly ? accountOnlyProfile(updated) : coreVisible(env,updated) });
 }
 
 async function discovery(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   capability(env, "PUBLIC_DISCOVERY_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  const me = await requireProfile(env.DB, session.user_id);
+  const me = await requireProfile(env.DB, session.user_id, env);
   const timestamp = unixTime();
   if (request.method === "POST") {
     await limited(env, "presence_user_10m", session.user_id, 30, 600);
@@ -614,12 +625,19 @@ async function discovery(request, env) {
           accuracy = NULL, located_at = NULL, updated_at = ? WHERE user_id = ?
       `).bind(timestamp, session.user_id).run();
     } else if (body.action === "location") {
-      const latitude = Number(body.latitude);
-      const longitude = Number(body.longitude);
-      const accuracy = Number(body.accuracy);
+      let latitude = Number(body.latitude);
+      let longitude = Number(body.longitude);
+      let accuracy = Number(body.accuracy);
+      const core=publicSocialCoreMode(env);
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(accuracy)
-        || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy < 0 || accuracy > 50) {
-        throw new SocialError("location_inaccurate", "ตำแหน่งต้องมีความแม่นยำไม่เกิน 50 เมตร");
+        || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy < 0 || accuracy > (core ? 5000 : 50)) {
+        throw new SocialError("location_inaccurate", core ? "ตำแหน่งโดยประมาณไม่พร้อม กรุณาลองใหม่" : "ตำแหน่งต้องมีความแม่นยำไม่เกิน 50 เมตร");
+      }
+      // Snap server-side too: no individual GPS coordinates are retained in this mode.
+      if (core) {
+        latitude=Math.round(latitude*50)/50;
+        longitude=Math.round(longitude*50)/50;
+        accuracy=5000;
       }
       await env.DB.prepare(`
         UPDATE member_profiles SET discovery_visible = 1, latitude = ?, longitude = ?,
@@ -628,7 +646,7 @@ async function discovery(request, env) {
     } else {
       throw new SocialError("invalid_action", "คำขอไม่ถูกต้อง");
     }
-    return json({ profile: await profileFor(env.DB, session.user_id) });
+    return json({ profile: coreVisible(env,await profileFor(env.DB, session.user_id)) });
   }
   await limited(env, "discovery_read_user_10m", session.user_id, 30, 600);
   if (!me.discovery_visible || !me.located_at || Number(me.located_at) <= timestamp - LOCATION_FRESH_SECONDS) {
@@ -637,7 +655,7 @@ async function discovery(request, env) {
   const ownLocation = await env.DB.prepare(
     "SELECT latitude, longitude FROM member_profiles WHERE user_id = ?",
   ).bind(session.user_id).first();
-  const query=new URL(request.url).searchParams,paged=query.get('paged')==='1',after=query.get('after')||'',search=cleanText(query.get('q'),80),gender=query.get('gender')||'',interest=cleanText(query.get('interest'),100),radius=Number(query.get('radius')||5000),limit=paged?100:500;
+  const query=new URL(request.url).searchParams,paged=query.get('paged')==='1',after=query.get('after')||'',search=cleanText(query.get('q'),80),gender=publicSocialCoreMode(env)?'':query.get('gender')||'',interest=cleanText(query.get('interest'),100),radius=publicSocialCoreMode(env)?5000:Number(query.get('radius')||5000),limit=paged?100:500;
   if(after.length>128||(gender&&!ALLOWED_GENDERS.has(gender))||![500,1000,5000].includes(radius))throw new SocialError('invalid_filter','ตัวกรองค้นหาไม่ถูกต้อง');
   const longitudeRange=Math.min(360,0.06/Math.max(0.001,Math.cos(radians(Number(ownLocation.latitude)))));
   const rows = await env.DB.prepare(`
@@ -647,8 +665,8 @@ async function discovery(request, env) {
            (SELECT AVG(score) FROM proximity_ratings r WHERE r.receiver_user_id = p.user_id) rating,
            (SELECT COUNT(*) FROM proximity_ratings r WHERE r.receiver_user_id = p.user_id) rating_count
     FROM member_profiles p JOIN users u ON u.id = p.user_id
-    WHERE p.user_id <> ? AND u.status = 'active' AND p.discovery_visible = 1 AND ${eligibleSql('p.user_id')} AND ${betaTargetSql(env,'p.user_id')}
-      AND p.located_at > ? AND p.accuracy <= 50
+    WHERE p.user_id <> ? AND u.status = 'active' AND p.discovery_visible = 1 AND ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND ${betaTargetSql(env,'p.user_id')}
+      AND p.located_at > ? AND p.accuracy ${publicSocialCoreMode(env)?"= 5000":"<= 50"}
       AND p.latitude BETWEEN ? AND ?
       AND (ABS(p.longitude-?)<=? OR ABS(p.longitude-?)>=360-?)
       AND p.user_id>? AND (?='' OR instr(lower(p.name||' '||p.bio||' '||p.interests),lower(?))>0)
@@ -674,7 +692,7 @@ async function discovery(request, env) {
   const people = candidates.map((person) => {
     const metres = distanceMetres(ownLocation, person);
     const { latitude, longitude, ...safe } = person;
-    return { ...safe, _distance: metres, ...privateDistance(metres) };
+    return { ...coreVisible(env,safe), _distance: metres, ...(publicSocialCoreMode(env)?{distance:5000,distance_min:0,distance_max:5000,distance_label:"ในบริเวณใกล้เคียง"}:privateDistance(metres)) };
   }).filter((person) => person._distance <= 5000&&person.distance<=radius)
     .sort((a, b) => a.distance - b.distance || String(a.user_id).localeCompare(String(b.user_id)))
     .map(({ _distance, ...person }) => person);
@@ -686,7 +704,7 @@ async function relationships(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   capability(env, "FRIEND_REQUESTS_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if (request.method === "GET") {
     const rows = await env.DB.prepare(`
       SELECT r.id, r.user_low, r.user_high, r.requested_by, r.status, r.created_at, r.updated_at,
@@ -697,12 +715,12 @@ async function relationships(request, env) {
       FROM social_relationships r
       JOIN member_profiles p ON p.user_id=CASE WHEN r.user_low=? THEN r.user_high ELSE r.user_low END
       WHERE (r.user_low=? OR r.user_high=?)
-        AND ${eligibleSql('p.user_id')} AND ${betaTargetSql(env,'p.user_id')}
+        AND ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND ${betaTargetSql(env,'p.user_id')}
         AND ${unblockedSql('?','p.user_id')}
       ORDER BY r.updated_at DESC, r.id DESC
       LIMIT 201
     `).bind(session.user_id, session.user_id, session.user_id, session.user_id, session.user_id).all();
-    const result = (rows.results || []).slice(0, 200);
+    const result = (rows.results || []).slice(0, 200).map(p=>coreVisible(env,p));
     if (enabled(env.PRESENCE_ENABLED)) {
       const statuses = await safeOnlineStatuses(env, session.user_id, result.map((item) => item.other_user_id));
       for (const item of result) item.is_online = statuses[item.other_user_id] === true;
@@ -715,7 +733,7 @@ async function relationships(request, env) {
   const target = identifier(body.target);
   await requireBetaTarget(env, target);
   if (!await targetExists(env.DB, target)
-      || !await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?')}`).bind(target).first()) {
+      || !await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(target).first()) {
     throw new SocialError("invalid_target", "ไม่พบผู้ใช้", 404);
   }
   if (await isBlocked(env.DB, session.user_id, target)) {
@@ -727,6 +745,7 @@ async function relationships(request, env) {
   ).bind(low, high).first();
   const timestamp = unixTime();
   if (body.action === "request") {
+    if (publicSocialCoreMode(env) && !await env.DB.prepare("SELECT 1 visible FROM member_profiles WHERE user_id=? AND discovery_visible=1 AND located_at>?").bind(target, timestamp-LOCATION_FRESH_SECONDS).first()) throw new SocialError("invalid_target", "ไม่พบผู้ใช้",404);
     if (existing) throw new SocialError("relationship_exists", "มีคำขอหรือเป็นเพื่อนกันแล้ว", 409);
     const inserted = await env.DB.prepare(`
       INSERT OR IGNORE INTO social_relationships(id,user_low,user_high,requested_by,status,created_at,updated_at)
@@ -761,7 +780,7 @@ async function relationships(request, env) {
 async function blocks(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if (request.method === "GET") {
     const rows = await env.DB.prepare(`
       SELECT b.blocked_user_id user_id, p.name, p.gender, b.created_at
@@ -770,7 +789,7 @@ async function blocks(request, env) {
       WHERE b.blocker_user_id = ?
       ORDER BY b.created_at DESC
     `).bind(session.user_id).all();
-    return json({ blocked: rows.results || [] });
+    return json({ blocked: (rows.results || []).map(p=>coreVisible(env,p)) });
   }
   await limited(env, "block_write_user_hour", session.user_id, 30, 3600);
   const body = await readJson(request);
@@ -800,7 +819,7 @@ async function blocks(request, env) {
 async function conversations(request,env) {
   capability(env,'SOCIAL_APP_ENABLED');capability(env,'MESSAGING_ENABLED');
   const session=await authenticated(request,env);
-  await requireProfile(env.DB,session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   await limited(env,'conversation_read_minute',session.user_id,120,60);
   const offset=Number(new URL(request.url).searchParams.get('offset')||0);
   if(!Number.isSafeInteger(offset)||offset<0||offset>10000) throw new SocialError('invalid_cursor','คำขอไม่ถูกต้อง');
@@ -809,21 +828,21 @@ async function conversations(request,env) {
       json_object('body',CASE WHEN unsent_at IS NULL THEN body ELSE '' END,
         'media_id',CASE WHEN unsent_at IS NULL THEN media_id ELSE NULL END,
         'sender_user_id',sender_user_id,'unsent_at',unsent_at) payload
-    FROM social_messages WHERE sender_user_id=? OR receiver_user_id=?
+    FROM social_messages WHERE (sender_user_id=? OR receiver_user_id=?) ${publicSocialCoreMode(env)?"AND media_id IS NULL":""}
     UNION ALL SELECT CASE WHEN album_owner_id=? THEN requester_id ELSE album_owner_id END,created_at,id,
       json_object('body','อัลบั้มส่วนตัว','media_id',NULL,'sender_user_id',actor_user_id,'unsent_at',NULL)
-    FROM chat_system_events WHERE album_owner_id=? OR requester_id=?
+    FROM chat_system_events WHERE (album_owner_id=? OR requester_id=?) ${publicSocialCoreMode(env)?"AND 0":""}
   ) SELECT p.user_id other_user_id,p.name,p.gender,p.bio,p.interests,${publicPortraitColumn},p.direct_messages_enabled,MAX(a.created_at) last_message_at,
     (SELECT recent.payload FROM activity recent WHERE recent.other_user_id=p.user_id
       ORDER BY recent.created_at DESC,recent.activity_id DESC LIMIT 1) last_message_payload,
-    (SELECT COUNT(*) FROM social_messages m WHERE m.sender_user_id=p.user_id AND m.receiver_user_id=? AND m.read_at IS NULL AND m.unsent_at IS NULL)
+    (SELECT COUNT(*) FROM social_messages m WHERE m.sender_user_id=p.user_id AND m.receiver_user_id=? AND m.read_at IS NULL AND m.unsent_at IS NULL ${publicSocialCoreMode(env)?"AND m.media_id IS NULL":""})
     +(SELECT COUNT(*) FROM chat_system_events e WHERE
-      (e.album_owner_id=? AND e.requester_id=p.user_id AND e.owner_read_at IS NULL) OR
-      (e.requester_id=? AND e.album_owner_id=p.user_id AND e.requester_read_at IS NULL)) unread_count,
+      ((e.album_owner_id=? AND e.requester_id=p.user_id AND e.owner_read_at IS NULL) OR
+      (e.requester_id=? AND e.album_owner_id=p.user_id AND e.requester_read_at IS NULL)) ${publicSocialCoreMode(env)?"AND 0":""}) unread_count,
     COALESCE(pref.muted,0) muted
     FROM activity a JOIN member_profiles p ON p.user_id=a.other_user_id
     LEFT JOIN chat_preferences pref ON pref.user_id=? AND pref.other_user_id=p.user_id
-    WHERE ${eligibleSql('p.user_id')} AND ${unblockedSql('?','p.user_id')} AND ${betaTargetSql(env,'p.user_id')}
+    WHERE ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND ${unblockedSql('?','p.user_id')} AND ${betaTargetSql(env,'p.user_id')}
       AND (?=0 OR EXISTS(SELECT 1 FROM social_relationships relationship
         WHERE relationship.status='accepted' AND (
           (relationship.user_low=? AND relationship.user_high=p.user_id)
@@ -831,7 +850,7 @@ async function conversations(request,env) {
     GROUP BY p.user_id ORDER BY last_message_at DESC,p.user_id LIMIT 51 OFFSET ?`)
     .bind(...Array(10).fill(session.user_id),session.user_id,session.user_id,
       enabled(env.FRIEND_REQUESTS_ENABLED)?1:0,session.user_id,session.user_id,offset).all();
-  const result=(rows.results||[]).slice(0,50);
+  const result=(rows.results||[]).slice(0,50).map(p=>coreVisible(env,p));
   for(const p of result){
     const latest=JSON.parse(p.last_message_payload||'null');delete p.last_message_payload;
     if(latest)Object.assign(p,{last_message_body:latest.body,last_message_media_id:latest.media_id,last_message_sender_id:latest.sender_user_id,last_message_unsent_at:latest.unsent_at});
@@ -844,6 +863,7 @@ async function chatPreferences(request,env){
   capability(env,'SOCIAL_APP_ENABLED');capability(env,'MESSAGING_ENABLED');
   const session=await authenticated(request,env,{csrf:true});
   const body=await readJson(request);pair(session.user_id,identifier(body.target));
+  if(publicSocialCoreMode(env)&&!await canContact(env.DB,session.user_id,body.target,contactPolicy(env,{send:false})))throw new SocialError('contact_unavailable','ไม่สามารถติดต่อบัญชีนี้',403);
   if(typeof body.muted!=='boolean'||!await targetExists(env.DB,body.target)) throw new SocialError('invalid_input','ข้อมูลไม่ถูกต้อง');
   await limited(env,'chat_preferences',session.user_id,30,3600);
   await env.DB.prepare(`INSERT INTO chat_preferences(user_id,other_user_id,muted) VALUES(?,?,?)
@@ -854,7 +874,7 @@ async function chatPreferences(request,env){
 async function albumAccess(request,env){
   capability(env,'SOCIAL_APP_ENABLED');capability(env,'MESSAGING_ENABLED');
   const session=await authenticated(request,env,{csrf:request.method==='POST'});
-  await requireProfile(env.DB,session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if(request.method==='GET'){
     const rows=await env.DB.prepare(`SELECT r.*,p.name requester_name FROM album_access_requests r
       JOIN member_profiles p ON p.user_id=r.requester_id WHERE r.album_owner_id=?
@@ -869,7 +889,7 @@ async function albumAccess(request,env){
     if(!await canContact(env.DB,session.user_id,owner,contactPolicy(env))) throw new SocialError('contact_unavailable','ไม่สามารถขอสิทธิ์บัญชีนี้',403);
     await limited(env,'album_requests_hour',session.user_id,10,3600);
     const result=await env.DB.prepare(`INSERT INTO album_access_requests(id,album_owner_id,requester_id,status,created_at,updated_at)
-      SELECT ?,?,?,'pending',?,? WHERE ${eligibleSql('?')} AND ${eligibleSql('?')} AND ${unblockedSql('?','?')}
+      SELECT ?,?,?,'pending',?,? WHERE ${eligibleSql('?', publicSocialCoreMode(env))} AND ${eligibleSql('?', publicSocialCoreMode(env))} AND ${unblockedSql('?','?')}
         AND EXISTS(SELECT 1 FROM member_profiles p WHERE p.user_id=? AND p.direct_messages_enabled=1)
       ON CONFLICT(album_owner_id,requester_id) DO UPDATE SET status='pending',revision=revision+1,
         created_at=excluded.created_at,updated_at=excluded.updated_at,decided_by=NULL
@@ -884,7 +904,7 @@ async function albumAccess(request,env){
     if(body.action==='approve'){const target=await env.DB.prepare('SELECT requester_id FROM album_access_requests WHERE id=? AND album_owner_id=?').bind(identifier(body.id),session.user_id).first();if(target)await requireBetaTarget(env,target.requester_id);}
     const result=await env.DB.prepare(`UPDATE album_access_requests SET status=?,revision=revision+1,updated_at=?,decided_by=?
       WHERE id=? AND revision=? AND status=? AND ${actorColumn}=?
-      AND (?<>'approved' OR (${eligibleSql('album_owner_id')} AND ${eligibleSql('requester_id')}
+      AND (?<>'approved' OR (${eligibleSql('album_owner_id', publicSocialCoreMode(env))} AND ${eligibleSql('requester_id', publicSocialCoreMode(env))}
         AND ${unblockedSql('album_owner_id','requester_id')}))`)
       .bind(status,timestamp,session.user_id,identifier(body.id),body.revision,previous,session.user_id,status).run();
     if(!result.meta?.changes) throw new SocialError('album_transition_conflict','คำขอเปลี่ยนแปลงแล้วหรือคุณไม่มีสิทธิ์ กรุณาโหลดใหม่',409);
@@ -896,7 +916,7 @@ async function messages(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   capability(env, "MESSAGING_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if (request.method === "GET") {
     const url = new URL(request.url);
     const target = identifier(url.searchParams.get("target"));
@@ -914,9 +934,10 @@ async function messages(request, env) {
       WHERE ((sender_user_id = ? AND receiver_user_id = ?)
           OR (sender_user_id = ? AND receiver_user_id = ?))
         AND (created_at < ? OR (created_at = ? AND id < ?))
+        ${publicSocialCoreMode(env)?"AND media_id IS NULL":""}
       ORDER BY created_at DESC, id DESC LIMIT 51
     `).bind(session.user_id, target, target, session.user_id, before, before, beforeId).all();
-    const events=await env.DB.prepare(`SELECT e.*,r.status request_status,r.revision request_revision
+    const events=publicSocialCoreMode(env)?{results:[]}:await env.DB.prepare(`SELECT e.*,r.status request_status,r.revision request_revision
       FROM chat_system_events e JOIN album_access_requests r ON r.id=e.request_id
       WHERE ((e.album_owner_id=? AND e.requester_id=?) OR (e.album_owner_id=? AND e.requester_id=?))
       AND (e.created_at<? OR (e.created_at=? AND e.id<?)) ORDER BY e.created_at DESC,e.id DESC LIMIT 51`)
@@ -1012,6 +1033,7 @@ async function messages(request, env) {
     `).bind(unixTime(), target, session.user_id).run();
   } else if (body.action === "send") {
     const mediaId = String(body.mediaId || "") || null;
+    if (mediaId && publicSocialCoreMode(env)) throw new SocialError("feature_disabled","ฟีเจอร์นี้ยังไม่เปิดใช้งาน",404);
     const text = cleanText(body.body, 2000, { required: !mediaId });
     if (mediaId) {
       const reusable = await accessibleChatAsset(env, mediaId, session.user_id);
@@ -1073,7 +1095,7 @@ async function accessibleChatAsset(env, mediaId, userId) {
         SELECT 1 FROM social_messages message
         WHERE message.media_id = media.id AND message.unsent_at IS NULL
           AND (message.sender_user_id = ? OR message.receiver_user_id = ?)
-          AND ${eligibleSql('message.sender_user_id')} AND ${eligibleSql('message.receiver_user_id')}
+          AND ${eligibleSql('message.sender_user_id', publicSocialCoreMode(env))} AND ${eligibleSql('message.receiver_user_id', publicSocialCoreMode(env))}
           AND NOT EXISTS (
             SELECT 1 FROM social_blocks blocked
             WHERE (blocked.blocker_user_id = message.sender_user_id AND blocked.blocked_user_id = message.receiver_user_id)
@@ -1089,7 +1111,7 @@ async function chatAssets(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   capability(env, "MESSAGING_ENABLED");
   const session = await authenticated(request, env);
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   const rows = await env.DB.prepare(`
     SELECT media.id, media.content_type, media.byte_size, media.created_at FROM social_media media
     WHERE media.purpose = 'chat' AND media.state = 'active' AND ${betaTargetSql(env,'media.owner_user_id')}
@@ -1111,7 +1133,7 @@ async function chatAssets(request, env) {
         SELECT 1 FROM social_messages message
         WHERE message.media_id = media.id AND message.unsent_at IS NULL
           AND (message.sender_user_id = ? OR message.receiver_user_id = ?)
-          AND ${eligibleSql('message.sender_user_id')} AND ${eligibleSql('message.receiver_user_id')}
+          AND ${eligibleSql('message.sender_user_id', publicSocialCoreMode(env))} AND ${eligibleSql('message.receiver_user_id', publicSocialCoreMode(env))}
           AND NOT EXISTS (
             SELECT 1 FROM social_blocks blocked
             WHERE (blocked.blocker_user_id = message.sender_user_id AND blocked.blocked_user_id = message.receiver_user_id)
@@ -1137,7 +1159,7 @@ async function chatMedia(request, env, id) {
   const galleryMessage=await env.DB.prepare(`SELECT 1 ok FROM social_messages m JOIN profile_photos p ON p.media_id=m.media_id
     WHERE m.media_id=? AND m.unsent_at IS NULL AND (m.sender_user_id=? OR m.receiver_user_id=?) LIMIT 1`).bind(id,session.user_id,session.user_id).first();
   if(galleryMessage)return mediaFile(request,env,id);
-  await requireProfile(env.DB,session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   const media = await accessibleChatAsset(env, id, session.user_id);
   if (!media || !env.MEDIA) {
     throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
@@ -1157,7 +1179,7 @@ async function chatMedia(request, env, id) {
 async function reports(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env, { csrf: true });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   await limited(env, "report_user_day", session.user_id, 20, 86400);
   const body = await readJson(request);
   const target = String(body.target || "");
@@ -1708,7 +1730,7 @@ async function moderationAccounts(request,env){
     try{results=await env.DB.batch([
       env.DB.prepare(`INSERT INTO beta_account_restrictions(id,user_id,report_id,reason,created_by,created_at)
         SELECT ?,u.id,?,?,?,? FROM users u
-        WHERE u.id=? AND ${eligibleSql('u.id')} AND ${betaTargetSql(env,'u.id')}`).bind(id,reportId,reason,session.user_id,now,target),
+        WHERE u.id=? AND ${eligibleSql('u.id', publicSocialCoreMode(env))} AND ${betaTargetSql(env,'u.id')}`).bind(id,reportId,reason,session.user_id,now,target),
       env.DB.prepare("UPDATE beta_enrollments SET status='revoked',revoked_at=? WHERE user_id=? AND EXISTS(SELECT 1 FROM beta_account_restrictions WHERE id=?)").bind(now,target,id),
       env.DB.prepare('UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM beta_account_restrictions WHERE id=?)').bind(now,target,id),
       env.DB.prepare('UPDATE member_profiles SET discovery_visible=0,latitude=NULL,longitude=NULL,accuracy=NULL,located_at=NULL WHERE user_id=? AND EXISTS(SELECT 1 FROM beta_account_restrictions WHERE id=?)').bind(target,id),
@@ -1815,7 +1837,7 @@ async function moderationOverview(request, env) {
 async function reportMedia(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env, { csrf: true });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   await limited(env, "media_report_user_day", session.user_id, 12, 86400);
   const body = await readJson(request);
   const mediaId = identifier(body.mediaId, "ไม่พบรูปภาพ");
@@ -1886,7 +1908,7 @@ async function moderationMediaReports(request, env) {
 async function mediaAppeals(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if (request.method === "GET") {
     const rows = await env.DB.prepare(`
       SELECT id,media_id,reason,status,decision_reason,created_at,reviewed_at
@@ -2048,7 +2070,7 @@ async function ratings(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   capability(env, "RATINGS_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  const me = await requireProfile(env.DB, session.user_id);
+  const me = await requireProfile(env.DB, session.user_id, env);
   if (request.method === "GET") {
     const paging=queuePage(request);
     const rows = await env.DB.prepare(`
@@ -2064,7 +2086,7 @@ async function ratings(request, env) {
   const target = String(body.target || "");
   if (!target || target === session.user_id) throw new SocialError("invalid_target", "ไม่พบผู้ใช้", 404);
   await requireBetaTarget(env,target);
-  if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?')}`).bind(target).first())throw new SocialError('invalid_target','ไม่พบผู้ใช้',404);
+  if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(target).first())throw new SocialError('invalid_target','ไม่พบผู้ใช้',404);
   const score = Number(body.score);
   if (!Number.isInteger(score) || score < 1 || score > 5) throw new SocialError("invalid_score", "เลือกคะแนน 1–5");
   if (await isBlocked(env.DB, session.user_id, target)) throw new SocialError("blocked", "ไม่สามารถให้คะแนนผู้ใช้นี้", 403);
@@ -2106,14 +2128,14 @@ async function mayViewProfile(db, env, viewer, owner) {
   if (!enabled(env.PUBLIC_DISCOVERY_ENABLED)) return false;
   return Boolean(await db.prepare(`
     SELECT 1 visible FROM member_profiles p JOIN users u ON u.id = p.user_id
-    WHERE p.user_id = ? AND u.status = 'active' AND ${eligibleSql('p.user_id')} AND p.discovery_visible = 1 AND p.located_at > ?
+    WHERE p.user_id = ? AND u.status = 'active' AND ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND p.discovery_visible = 1 AND p.located_at > ?
   `).bind(owner, unixTime() - LOCATION_FRESH_SECONDS).first());
 }
 
 async function gallery(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if (request.method === "GET") {
     const url = new URL(request.url);
     const owner = String(url.searchParams.get("user") || session.user_id);
@@ -2159,7 +2181,7 @@ async function gallery(request, env) {
       const comments = await env.DB.prepare(`
         SELECT c.id, c.body, c.created_at, p.user_id sender_user_id, p.name sender_name
         FROM photo_comments c JOIN member_profiles p ON p.user_id = c.sender_user_id
-        WHERE c.media_id = ? AND ${unblockedSql('c.sender_user_id','?')} AND ${eligibleSql('c.sender_user_id')} ORDER BY c.created_at ASC,c.id LIMIT 200
+        WHERE c.media_id = ? AND ${unblockedSql('c.sender_user_id','?')} AND ${eligibleSql('c.sender_user_id', publicSocialCoreMode(env))} ORDER BY c.created_at ASC,c.id LIMIT 200
       `).bind(id,session.user_id,session.user_id).all();
       return json({ photos, comments: comments.results || [], owner });
     }
@@ -2290,7 +2312,7 @@ async function gallery(request, env) {
 async function mediaFile(request, env, id) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env);
-  await requireProfile(env.DB,session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   const media = await env.DB.prepare(`
     SELECT m.object_key, m.content_type, m.owner_user_id, m.state, p.visibility,
            review.status review_status, review.category review_category
@@ -2322,7 +2344,7 @@ async function verification(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   capability(env, "IDENTITY_VERIFICATION_ENABLED");
   const session = await authenticated(request, env, { csrf: request.method === "POST" });
-  await requireProfile(env.DB, session.user_id);
+  await requireProfile(env.DB, session.user_id, env);
   if (request.method === "GET") {
     const row = await env.DB.prepare(`
       SELECT status, reason, created_at, reviewed_at FROM identity_verification_requests WHERE user_id = ?
@@ -2470,6 +2492,11 @@ export async function onRequest({ request, env }) {
     if (publicAccountOnlyMode(env) && !path.startsWith("/api/social/moderation/") &&
       !["/api/social/profile", "/api/social/onboarding/member", "/api/social/onboarding/adult", "/api/social/account-appeals"].includes(path)) {
       return failure("ฟีเจอร์นี้ยังไม่เปิดใช้งาน", 404, "feature_disabled");
+    }
+    if (publicSocialCoreMode(env) && !path.startsWith("/api/social/moderation/") &&
+      !["profile","onboarding/member","onboarding/adult","account-appeals","online","conversations","chat-preferences",
+        "discovery","relationships","blocks","messages","reports"].map(p=>"/api/social/"+p).includes(path)) {
+      return failure("ฟีเจอร์นี้ยังไม่เปิดใช้งาน",404,"feature_disabled");
     }
     if (path === '/api/social/moderation/access' && ['GET','POST'].includes(request.method)) return await adminAccessLogin(request,env);
     if (path === '/api/social/online' && ['GET','POST'].includes(request.method)) return await onlinePresence(request,env);

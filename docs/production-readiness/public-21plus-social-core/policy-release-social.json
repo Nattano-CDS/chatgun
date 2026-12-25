@@ -1,0 +1,22 @@
+{
+  "scope": "public-21plus-line-google-social-core-text-only",
+  "ownerApproved": false,
+  "qualifiedReviewConfirmedByOwner": false,
+  "retentionAndIncidentResponseConfirmedByOwner": false,
+  "timezone": "Asia/Bangkok",
+  "confirmationSource": null,
+  "effectiveDate": null,
+  "versions": {
+    "adultNotice": "adult-public-21plus-social-v1",
+    "terms": "terms-public-social-v1",
+    "privacy": "privacy-public-social-v1",
+    "beta": "beta-public-21plus-social-v1",
+    "deletion": "deletion-public-social-v1"
+  },
+  "files": {
+    "beta-notice.html": "409656cf12b69e2790fa4e501a27f1ce7159bf576a4c395fcf2b849873e3e184",
+    "data-deletion.html": "4d3b541cc340e382482727ecfcdbb9831f7418afc5b94ac5f5058c61b3e0a56d",
+    "privacy.html": "d4f5178589e666117a08474fc64a0b206b1aef4e32a3b3099888e7c381e053b5",
+    "terms.html": "fc68687f17dadac288792c845cb2d174a7c111c3e507f767313eb8864e4747ad"
+  }
+}

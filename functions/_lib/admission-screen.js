@@ -23,10 +23,29 @@ export function adultNoticeMinimumAge(version) {
   return /(?:^|[-_])21(?:plus|[-_]plus)(?:[-_]|$)/iu.test(String(version || '')) ? 21 : 18;
 }
 
+// This version is strictly separate from the approved account-only release.
+export const PUBLIC_SOCIAL_VERSIONS = Object.freeze({
+  adultNotice: 'adult-public-21plus-social-v1',
+  terms: 'terms-public-social-v1',
+  privacy: 'privacy-public-social-v1',
+});
+export function publicSocialCoreMode(env) {
+  return environment(env) === 'production'
+    && env.ADULT_NOTICE_VERSION === PUBLIC_SOCIAL_VERSIONS.adultNotice
+    && env.TERMS_VERSION === PUBLIC_SOCIAL_VERSIONS.terms
+    && env.PRIVACY_VERSION === PUBLIC_SOCIAL_VERSIONS.privacy
+    && ['PUBLIC_21_PLUS_SOCIAL_APPROVED','PUBLIC_21_PLUS_DECLARATION_ENABLED','ACCEPTANCE_FLOW_ENABLED',
+      'SOCIAL_APP_ENABLED','ADULT_ONBOARDING_ENABLED','FRIEND_REQUESTS_ENABLED',
+      'MODERATION_TOOLS_ENABLED','ACCOUNT_MODERATION_ENABLED','MANUAL_RETENTION_ENABLED'].every(key=>enabled(env[key]))
+    && ['BETA_INVITATION_REGISTRATION_ENABLED','BETA_ENROLLMENT_REQUIRED','UAT_PRIVATE_COHORT_REQUIRED',
+      'MEDIA_UPLOAD_ENABLED','RATINGS_ENABLED','IDENTITY_VERIFICATION_ENABLED','SENSITIVE_CONTENT_ENABLED'].every(key=>!enabled(env[key]))
+    && !!env.RATE_LIMIT_PEPPER;
+}
+
 // A distinct public account-only release is independent of the signup switch.
 // Closing registration must not reopen legacy social/profile features.
 export function publicAccountOnlyMode(env) {
-  return environment(env) === 'production' && /^adult-public-21plus-/iu.test(String(env.ADULT_NOTICE_VERSION || '').trim());
+  return environment(env) === 'production' && /^adult-public-21plus-/iu.test(String(env.ADULT_NOTICE_VERSION || '').trim()) && !publicSocialCoreMode(env);
 }
 
 export function publicRegistrationEnabled(env) {
@@ -39,6 +58,7 @@ export function publicRegistrationEnabled(env) {
   if (environment(env) !== 'production') return true;
   if (!enabled(env.PUBLIC_21_PLUS_REGISTRATION_APPROVED)) return false;
   const versions = requiredAcceptanceVersions(env);
+  if (Object.values(versions).some(v => /-public-(?:21plus-)?social-/iu.test(v)) && !publicSocialCoreMode(env)) return false;
   // All three documents must be explicitly public policy versions. Merely
   // changing the age-notice label cannot authorize old owner-pilot terms.
   // Invitation-based admission must be switched off for the public phase;
