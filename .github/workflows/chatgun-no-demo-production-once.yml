@@ -1,0 +1,44 @@
+name: ChatGun hide retired demo one-time Production deployment
+on:
+  push:
+    branches:
+      - codex/prod-no-demo-once-20261225
+    paths:
+      - '.github/workflows/chatgun-no-demo-production-once.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chatgun-production-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: chatgun-production-public-social-once
+    steps:
+      - name: Checkout exact tested candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2cd0fb9564d35c5ea7751140a390084648b64078
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Build reviewed profile and gallery release
+        run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: public-21plus-profile-gallery
+      - name: Prepare pinned deployment CLI
+        run: npx --yes wrangler@4.156.0 --version
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Deploy retired demo removal and verify
+        run: node scripts/deploy-hide-retired-demo.mjs
+        env:
+          EXPECTED_CANDIDATE_SHA: 2cd0fb9564d35c5ea7751140a390084648b64078
+          EXACT_CI_RUN_IDS: '[51777529709,51777529664,51777529079,51777529090,51777529074]'
+          CHATGUN_SOCIAL_RELEASE_CONFIRM: deploy-approved-hide-retired-demo
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CHATGUN_HIDE_DEMO_PAGES_TOKEN }}
