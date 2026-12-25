@@ -8,8 +8,11 @@ const acceptanceStyles = readFileSync("acceptance.css", "utf8");
 const signup = readFileSync("signup.html", "utf8");
 const onboarding = readFileSync("app/index.html", "utf8");
 
-test("signup defers age and policy confirmation until after OAuth", () => {
-  assert.doesNotMatch(signup, /type="checkbox"/u);
+test("signup shows the single 21+ declaration only when public admission is enabled; policy confirmation remains after OAuth", () => {
+  assert.match(signup, /id="admission-screen"[^>]* hidden/u);
+  assert.equal((signup.match(/type="checkbox"/gu)||[]).length,1);
+  assert.match(signup, /อายุ 21 ปีบริบูรณ์ขึ้นไป/u);
+  assert.doesNotMatch(signup, /type="date"|name="dateOfBirth"/u);
   assert.match(signup, /หลังเข้าสู่ระบบ/u);
   assert.doesNotMatch(onboarding, /name="dateOfBirth"|name="adult"/u);
 });

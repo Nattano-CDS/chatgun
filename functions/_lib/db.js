@@ -198,7 +198,7 @@ export async function findOrCreateIdentity(
   profile,
   linkUserId,
   timestamp = unixTime(),
-  { allowRegistration = true, allowInvitationRegistration = false, invitationId = null, authorizedCohort = false } = {},
+  { allowRegistration = true, allowInvitationRegistration = false, invitationId = null, authorizedCohort = false, adultDeclaration = null } = {},
 ) {
   const existing = await db.prepare(
     `SELECT i.user_id, u.status FROM identities i JOIN users u ON u.id = i.user_id
@@ -241,14 +241,14 @@ export async function findOrCreateIdentity(
               last_claim_nonce = ?
           WHERE id = ? AND status = 'active' AND max_uses = 1
             AND expires_at > ? AND use_count < max_uses
-            AND (? = 0 OR EXISTS (
+            ${authorizedCohort ? `AND EXISTS (
               SELECT 1 FROM uat_authorized_identities authorized
               WHERE authorized.identity_ref = beta_invitations.uat_identity_ref
                 AND authorized.provider = ?
                 AND authorized.account_reference_sha256 = beta_invitations.uat_account_reference_sha256
                 AND authorized.user_id IS NULL AND authorized.revoked_at IS NULL
-            ))
-        `).bind(timestamp, claimNonce, invitationId, timestamp, authorizedCohort ? 1 : 0, profile.provider),
+            )` : ""}
+        `).bind(timestamp, claimNonce, invitationId, timestamp, ...(authorizedCohort ? [profile.provider] : [])),
         db.prepare(`
           INSERT INTO users(id, email, email_verified_at, display_name, avatar_url, status, account_state, created_at, updated_at)
           SELECT ?, ?, ?, ?, ?, 'active', 'pending_acceptance', ?, ?
@@ -283,14 +283,14 @@ export async function findOrCreateIdentity(
           INSERT INTO beta_enrollments(user_id, invitation_id, status, created_at)
           SELECT ?, ?, 'pending_age', ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)
         `).bind(userId, invitationId, timestamp, userId),
-        db.prepare(`
+        ...(authorizedCohort ? [db.prepare(`
           UPDATE uat_authorized_identities
           SET invitation_id = ?, user_id = ?, provider_subject_sha256 = ?, enrolled_at = COALESCE(enrolled_at, ?)
-          WHERE ? = 1 AND identity_ref = (SELECT uat_identity_ref FROM beta_invitations WHERE id = ?)
+          WHERE identity_ref = (SELECT uat_identity_ref FROM beta_invitations WHERE id = ?)
             AND provider = ?
             AND account_reference_sha256 = (SELECT uat_account_reference_sha256 FROM beta_invitations WHERE id = ?)
             AND user_id IS NULL AND revoked_at IS NULL
-        `).bind(invitationId, userId, await sha256(profile.subject), timestamp, authorizedCohort ? 1 : 0, invitationId, profile.provider, invitationId),
+        `).bind(invitationId, userId, await sha256(profile.subject), timestamp, invitationId, profile.provider, invitationId)] : []),
         ]);
       } catch (error) {
         // A concurrent callback for the same provider subject rolls this batch back.
@@ -318,6 +318,10 @@ export async function findOrCreateIdentity(
           INSERT INTO identities(provider,subject,user_id,provider_email,email_verified,created_at,last_login_at)
           VALUES(?,?,?,?,?,?,?)
         `).bind(profile.provider,profile.subject,userId,profile.email||null,profile.emailVerified?1:0,timestamp,timestamp),
+        ...(adultDeclaration ? [db.prepare(`
+          INSERT INTO age_assurance_events(id,user_id,age_band,method,notice_version,declared_at)
+          VALUES(?,?,'adult_18_plus','self_declaration',?,?)
+        `).bind(safeUuid(),userId,adultDeclaration.noticeVersion,adultDeclaration.declaredAt)] : []),
       ]);
     } catch (error) {
       const winner=await db.prepare(`SELECT i.user_id,u.status FROM identities i JOIN users u ON u.id=i.user_id

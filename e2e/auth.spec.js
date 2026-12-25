@@ -238,3 +238,45 @@ test("Pages Functions expose secure config and reject cross-origin mutations", a
   expect(meResponse.status()).toBe(401);
   expect((await meResponse.json()).code).toBe("unauthorized");
 });
+
+test("public signup uses one unchecked 21+ declaration without DOB at mobile and desktop widths", async ({page})=>{
+  await page.route('**/api/auth/config',r=>r.fulfill({json:{oauthLoginEnabled:true,oauthProviders:['line'],turnstileSiteKey:'synthetic-public-ui',newAccountRegistrationEnabled:true,publicAgeDeclarationRequired:true,invitationOnlyRegistrationEnabled:false}}));
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',r=>r.fulfill({contentType:'application/javascript',body:`window.turnstile={render(target,options){document.querySelector(target).dataset.ready='true';options.callback('synthetic-ui-token');return 'mock-ui'},getResponse(){return 'synthetic-ui-token'},reset(){}};`}));
+  let submitted;
+  await page.route('**/api/auth/oauth/line/start',r=>{submitted=r.request().postDataJSON();return r.fulfill({json:{authorizationUrl:'https://access.line.me/oauth2/v2.1/authorize?client_id=synthetic'}})});
+  await page.route('https://access.line.me/**',r=>r.fulfill({contentType:'text/html',body:'<h1>LINE synthetic authorization</h1>'}));
+  await page.goto('/signup.html');
+  const checkbox=page.getByLabel('ฉันยืนยันว่ามีอายุ 21 ปีบริบูรณ์ขึ้นไป');
+  await expect(checkbox).toBeVisible();
+  await expect(checkbox).not.toBeChecked();
+  await expect(page.locator('input[type=date]')).toHaveCount(0);
+  const box=await page.locator('.age-confirmation').boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(48);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  await checkbox.check();
+  await expect(page.locator('#turnstile')).toHaveAttribute('data-ready','true');
+  await page.getByRole('button',{name:'ดำเนินการต่อด้วย LINE'}).click();
+  await expect(page.getByRole('heading',{name:'LINE synthetic authorization'})).toBeVisible();
+  expect(submitted.confirmedAdult).toBe(true);
+});
+
+test("already declared adult confirms only policy after OAuth, without repeating age checkbox",async({page})=>{
+  let submitted;
+  await page.route('**/api/auth/acceptance',r=>{
+    if(r.request().method()==='GET')return r.fulfill({json:{accepted:false,required:true,adultAlreadyDeclared:true,minimumAge:21,versions:{adultNotice:'adult-public-21plus-v1',terms:'terms-public-v1',privacy:'privacy-public-v1'},nextPath:'/acceptance'}});
+    submitted=r.request().postDataJSON();
+    return r.fulfill({json:{accepted:true,nextPath:'/app/?onboarding=1'}});
+  });
+  await page.route('**/app/?onboarding=1',r=>r.fulfill({contentType:'text/html',body:'<h1>Synthetic onboarding</h1>'}));
+  await page.goto('/acceptance');
+  await expect(page.locator('#adult-confirmation-row')).toBeHidden();
+  await expect(page.getByText(/คุณยืนยันอายุแล้ว/u)).toBeVisible();
+  const policy=page.getByLabel(/ข้าพเจ้ายอมรับ/u);
+  await expect(policy).not.toBeChecked();
+  await policy.check();
+  await page.getByRole('button',{name:'ยอมรับและดำเนินการต่อ'}).click();
+  await expect(page.getByRole('heading',{name:'Synthetic onboarding'})).toBeVisible();
+  expect(submitted.confirmedAdult).toBeUndefined();
+  expect(submitted.acceptedTerms).toBe(true);
+  expect(submitted.acknowledgedPrivacy).toBe(true);
+});

@@ -19,7 +19,8 @@ const ERROR_MESSAGES = {
   oauth_expired: "คำขอเข้าสู่ระบบหมดอายุ กรุณาเริ่มใหม่",
   oauth_used: "คำขอนี้ถูกใช้ไปแล้ว กรุณาเริ่มใหม่",
   identity_linked: "บัญชีนี้เชื่อมกับสมาชิกคนอื่นแล้ว",
-  registration_closed: "ขณะนี้เปิดให้เข้าสู่ระบบด้วยบัญชีเดิมเท่านั้น การสมัครใหม่จะเปิดหลังมาตรการคุ้มครองผู้เยาว์ได้รับอนุมัติ",
+  registration_closed: "ขณะนี้เปิดให้เข้าสู่ระบบด้วยบัญชีเดิมเท่านั้น การสมัครใหม่ยังไม่เปิดให้บริการ",
+  age_confirmation_required: "กรุณากดยืนยันว่ามีอายุ 21 ปีบริบูรณ์ขึ้นไปก่อนสมัครสมาชิก",
   oauth_failed: "ไม่สามารถเข้าสู่ระบบกับผู้ให้บริการนี้ได้ กรุณาลองใหม่",
   invitation_invalid: "ลิงก์เชิญไม่ถูกต้องหรือหมดอายุ กรุณาติดต่อผู้ดูแล",
   invitation_unavailable: "ลิงก์เชิญนี้ไม่พร้อมใช้งาน กรุณาติดต่อผู้ดูแล",
@@ -151,6 +152,7 @@ document.querySelectorAll("[data-provider]").forEach((button) => {
     try {
       const result = await api(`/api/auth/oauth/${button.dataset.provider}/start`, {
         turnstileToken: token,
+        confirmedAdult: authConfig?.publicAgeDeclarationRequired === true && $("adult-declaration").checked,
         ...window.ChatgunBetaAdmission.requestFields(betaAdmission,authConfig),
       });
       const target = new URL(result.authorizationUrl);
@@ -169,6 +171,7 @@ async function initializeTurnstile() {
     const response = await fetch("/api/auth/config", { credentials: "same-origin" });
     const config = await response.json();
     authConfig = config;
+    $("admission-screen").hidden = !config.publicAgeDeclarationRequired;
     const providers=Array.isArray(config.oauthProviders)?config.oauthProviders:[];
     document.querySelectorAll('[data-provider]').forEach(button=>{button.hidden=!providers.includes(button.dataset.provider);});
     if (config.oauthLoginEnabled === false) {
