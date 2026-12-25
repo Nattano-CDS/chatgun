@@ -1,6 +1,6 @@
 {
   "scope": "ChatGun Production only, schema 21; no UAT/Preview/PiggyPrice changes",
-  "status": "DEPLOYED_CODE_ONLY_DISABLED_UNBOUND",
+  "status": "IDLE_WORKER_DEPLOYED_UNBOUND_MANUAL_ADMIN_PREFERRED",
   "approval": {
     "primaryOperatorConfirmedByOwner": true,
     "backupOperatorConfirmed": false,
@@ -8,16 +8,8 @@
     "schedulesAndEnableAuthorized": false,
     "automaticExternalNotificationsDeclinedByOwner": true,
     "monitoringMode": "Owner-managed Cloudflare dashboard logs only; daily review recommended; no external notifications, no assumption of continuous coverage",
-    "productionBindingsAndReadOnlyPreflightAuthorized": false
-  },
-  "exactFilesSha256": {
-    "wrangler.public-cleanup-production-disabled.jsonc": "df58af90f304f49dd2cb271493b4ad0c8ac78d9ea36baae3603241ed5dcfd4aa",
-    "workers/public-cleanup-production.js": "bb0fda950656819dfe567e13bd3658eedd684210c49a1da7804d99d27f07616f",
-    "scripts/bundle-public-cleanup.mjs": "538f8eefc3be8bfac2b6f8d52bfaf6d2d99dcacaf5011c1191e11bc1fabf2633",
-    "workers/privacy-cleanup.js": "a67488ff768e4dbfa0cdeeedb19bb29fef25640076ee6a673a920ee037eabb31",
-    "workers/media-cleanup.js": "9683f18b9f441429b54157a1a026fb6b0a6708e21a18c054b814521eb9458b85",
-    "functions/_lib/retention.js": "9ba6b55ab77a617ab42f48ccea4f470780b27b7e12c57a8fbfe3eaccfa566c4a",
-    "functions/_lib/cloudflare-admin-session.js": "f7b2807863292a73b0537c55f1c43b002a60abe4ebb03c35cdfe78a2ab82ebd0"
+    "productionBindingsAndReadOnlyPreflightAuthorized": false,
+    "ownerPrefersManualAdminWithoutAdditionalCosts": true
   },
   "proposedSchedules": {
     "combined": {
@@ -27,17 +19,15 @@
     }
   },
   "preflight": [
-    "Live SQL read-only aggregate checked 2026-12-25: 17/17 required tables, zero FK violations, pending media 0, exhausted media 0",
-    "Four existing Cron Triggers confirmed in Cloudflare; Free maximum 5; combine production jobs into one trigger; do not change other workers",
-    "Deploy exact combined script with fetch 404, all deletion/preflight flags false, no cron, no public routes, observability logs enabled, correct D1/R2 bindings",
-    "To validate actual binding access use PUBLIC_CLEANUP_PREFLIGHT_ENABLED=true with both deletion flags false and exact one cron; only read-only checks run",
-    "Enable destructive flags only after verified read-only runtime, owner operational coverage and safe rollback. Use only exact one cron and no paid services; no outbound alerts"
+    "Production D1 aggregate checked: FK violations 0, required tables 17, pending and exhausted file queue 0",
+    "Owner declined notifications and additional costs; prefer manual existing Admin Panel. Do not attach D1/R2 or schedule idle Worker.",
+    "Deploy and verify manual Admin control with closed enrollment, demonstrate read-only preview using owner Access and correct role, no actual deletion without individual owner action. Verify policy/operational coverage before activating public signup."
   ],
   "safety": [
     "Retain revoked age assurance when referenced by a profile to avoid foreign key failure and preserve historical evidence",
     "Production media batch size 8; isolate legacy active objects from queue deletion",
     "Logs contain aggregate counts only; no object keys, credentials or personal data",
-    "If quota, dashboard logs, owner coverage or real provider verification are unavailable, keep signup closed; never alter UAT/Preview/PiggyPrice. External notifications are declined and must not be created."
+    "Keep idle Worker unbound, all flags false and cron empty. Manual admin route remains disabled unless Production explicit flag enabled. No additional subscription, paid upgrade or change to UAT/Preview/PiggyPrice."
   ],
   "evidence": {
     "localCleanupTestsPassed": 17,
@@ -89,5 +79,36 @@
       "Legacy inferred TypeScript type mismatch for nested UAT deletion audit result",
       "Legacy untyped objectKeys optional parameter; JavaScript syntax and local runtime tests pass. Actual preflight still required."
     ]
-  }
+  },
+  "manualAlternative": {
+    "status": "IMPLEMENTED_LOCALLY_NOT_DEPLOYED",
+    "scope": "Existing Production Pages application and existing D1/R2 bindings only; no new binding, migration, cron, external alert or paid service. Current Admin deletion queue is read-only.",
+    "featureFlag": "MANUAL_RETENTION_ENABLED=true only in ChatGun Production after exact CI, owner Access-role verification and controlled deployment; missing or false rejects the route",
+    "admin": "Owner Cloudflare Access + existing moderation_admin role + recent authentication + CSRF; not a member action",
+    "preflight": "Bounded aggregate review uses same SQL predicate as cleanup; 5 minute cutoff; typed DELETE EXPIRED for each batch; only expired records and previously queued media; owner must handle actual deletion confirmations",
+    "limit": "50 records per retention category per privacy run; 4 media objects per media run; limit six cleanup requests per hour; no automatic invocation",
+    "monitoring": "Owner reviews Admin Panel 19:00–22:00 Bangkok daily, checks pending/exhausted counts and handles support messages; no claim owner has verified production manual workflow yet. Existing account free allowances still apply.",
+    "testEvidence": "28 targeted tests local including 5 manual-specific tests. No real data deletion performed.",
+    "sourceFilesSha256": {
+      "app/moderation.html": "589f77b85f1bc1bcab2749e2ef85863b103abc40c44269a6ef8e977fb33d0c15",
+      "app/moderation.js": "a98e8cf3ccf5a8a435e3245a4bf9601722719d90c2560d12048b93910c4c529c",
+      "functions/api/social/[[path]].js": "2679b4267d4fd9b6602b8ccffe4962a516afb7124d2843a10dd3d7cf31e2f532",
+      "functions/_lib/retention.js": "af2c834aa0b8d879a90c8b95726d87e2387d975410c34e478224abce850ddc56",
+      "functions/_lib/media-cleanup.js": "e69a89c61f663f7178bbd2f831e0a6564d41965972dbe2d6d6fdc19d3078e0ce",
+      "functions/_lib/manual-retention.js": "609c2d5d6e9ec662d25c92d97291f28e44f5313dd8432451686bfa7e7d9b3b4c",
+      "workers/media-cleanup.js": "5316c1622aefb3a7c6b96d0dca7b7cd179b012df24d41803bac8ff7a123ff0f4",
+      "scripts/bundle-public-cleanup.mjs": "eb39f359176637ee022e1522bbc72b5c87f7e08fe3edcc7f3734fa817590024b",
+      "test/manual-retention.test.js": "23957843d5c53222c9cb9fcd98e373833d114fbad55f522e06e508418ec98b2d"
+    }
+  },
+  "deployedSourceFilesSha256": {
+    "wrangler.public-cleanup-production-disabled.jsonc": "df58af90f304f49dd2cb271493b4ad0c8ac78d9ea36baae3603241ed5dcfd4aa",
+    "workers/public-cleanup-production.js": "bb0fda950656819dfe567e13bd3658eedd684210c49a1da7804d99d27f07616f",
+    "scripts/bundle-public-cleanup.mjs": "538f8eefc3be8bfac2b6f8d52bfaf6d2d99dcacaf5011c1191e11bc1fabf2633",
+    "workers/privacy-cleanup.js": "a67488ff768e4dbfa0cdeeedb19bb29fef25640076ee6a673a920ee037eabb31",
+    "workers/media-cleanup.js": "9683f18b9f441429b54157a1a026fb6b0a6708e21a18c054b814521eb9458b85",
+    "functions/_lib/retention.js": "9ba6b55ab77a617ab42f48ccea4f470780b27b7e12c57a8fbfe3eaccfa566c4a",
+    "functions/_lib/cloudflare-admin-session.js": "f7b2807863292a73b0537c55f1c43b002a60abe4ebb03c35cdfe78a2ab82ebd0"
+  },
+  "deployedSourceHashNote": "Historical code/config hashes for deployed disabled worker; manual refactor does not update the live Worker. Do not redeploy/attach it."
 }

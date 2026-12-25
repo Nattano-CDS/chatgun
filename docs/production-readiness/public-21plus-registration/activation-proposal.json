@@ -19,7 +19,8 @@
     "genuineProviderSmokeTests": false,
     "profileDataMinimizationVerified": "local schema-21 integration PASS: only display name saved/returned, old values preserved, other account data and legacy endpoints blocked; exact CI + real-production checks pending",
     "productionRetentionAndIncidentResponseVerified": false,
-    "fullExactCommitCI": false
+    "fullExactCommitCI": false,
+    "manualAdminRetention": "Owner prefers manual; code implemented and local tests passed, real production owner Access and read-only preview pending; no Cron or new binding."
   },
   "proposedProductionVariables": {
     "OAUTH_LOGIN_ENABLED": "true",
@@ -47,7 +48,8 @@
     "SENSITIVE_CONTENT_ENABLED": "false",
     "IDENTITY_VERIFICATION_ENABLED": "false",
     "DEMO_MODE_ENABLED": "false",
-    "BETA_ENROLLMENT_REQUIRED": "false"
+    "BETA_ENROLLMENT_REQUIRED": "false",
+    "MANUAL_RETENTION_ENABLED": "true"
   },
   "preserve": "all other production variables, encrypted bindings, D1 schema 21, R2, Cloudflare Access, automatic deployment pause; do not apply from this file; PiggyPrice application and credentials remain unchanged",
   "stagedActivation": {

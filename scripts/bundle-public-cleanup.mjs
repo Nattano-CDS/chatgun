@@ -9,7 +9,7 @@ function unexport(code){return code.replace(/^export (?=(const|async function|fu
 function noImports(code){return code.replace(/^import [^\n]+;\n/gm,'');}
 function asObject(code,name){
   assert.equal((code.match(/^export default \{/gm)||[]).length,1);
-  return unexport(noImports(code)).replace(/^export default \{/m,'const '+name+' = {');
+  return unexport(noImports(code).replace(/^export \{[^\n]+\} from [^\n]+;\n/gm,'' )).replace(/^export default \{/m,'const '+name+' = {');
 }
 // Leaf helper is last in its module. Extract it, avoiding the unrelated
 // verification dependency chain and any broader auth surface in this Worker.
@@ -23,6 +23,7 @@ const bundle=[
   unexport(read('functions/_lib/retention.js')),
   unexport(helper),
   asObject(read('workers/privacy-cleanup.js'),'privacy'),
+  unexport(read('functions/_lib/media-cleanup.js')),
   asObject(read('workers/media-cleanup.js'),'media'),
   noImports(read('workers/public-cleanup-production.js')),
 ].join('\n');

@@ -1,4 +1,5 @@
 import { safeUuid } from "../../_lib/crypto.js";
+import {manualRetentionEnabled,manualRetentionPreview,executeManualRetention} from "../../_lib/manual-retention.js";
 import { eligibilityModeration } from '../../_lib/eligibility-review.js';
 import { onlineStatuses, writeOnlineHeartbeat } from '../../_lib/online-presence.js';
 import { getSession, hasRecentAuthentication, rateLimit, requireCsrf, unixTime } from "../../_lib/db.js";
@@ -1282,7 +1283,33 @@ async function moderationCapabilities(request,env){
       SELECT 1 FROM moderation_access_grants recorded WHERE recorded.user_id=legacy.user_id AND recorded.role=legacy.role)
     `).bind(session.user_id,now,session.user_id).all();
   const roles=new Set((rows.results||[]).map(row=>row.role));
-  return json({canReviewReports:roles.has('report_reviewer')||roles.has('safety_admin'),canReviewMedia:roles.has('safety_admin'),canReviewEligibility:enabled(env.ELIGIBILITY_REVIEW_ENABLED)&&roles.has('safety_admin'),canInspectMembers:roles.has('safety_admin'),canManageRoles:roles.has('moderation_admin'),canReviewIdentity:enabled(env.IDENTITY_VERIFICATION_ENABLED)&&roles.has('identity_reviewer'),canModerateAccounts:enabled(env.ACCOUNT_MODERATION_ENABLED)&&roles.has('safety_admin'),recentAuthentication:hasRecentAuthentication(session)});
+  return json({canReviewReports:roles.has('report_reviewer')||roles.has('safety_admin'),canReviewMedia:roles.has('safety_admin'),canReviewEligibility:enabled(env.ELIGIBILITY_REVIEW_ENABLED)&&roles.has('safety_admin'),canInspectMembers:roles.has('safety_admin'),canManageRoles:roles.has('moderation_admin'),canRunManualRetention:manualRetentionEnabled(env)&&roles.has('moderation_admin')&&session.user_id===env.ADMIN_ACCESS_OWNER_USER_ID,canReviewIdentity:enabled(env.IDENTITY_VERIFICATION_ENABLED)&&roles.has('identity_reviewer'),canModerateAccounts:enabled(env.ACCOUNT_MODERATION_ENABLED)&&roles.has('safety_admin'),recentAuthentication:hasRecentAuthentication(session)});
+}
+
+async function moderationManualRetention(request,env){
+  if(!manualRetentionEnabled(env))return failure('ฟีเจอร์นี้ยังไม่เปิดใช้งาน',404,'feature_disabled');
+  const {session}=await moderationAccess(request,env,['moderation_admin'],{fixedPurpose:'manual_retention_owner_operation'});
+  if(session.user_id!==env.ADMIN_ACCESS_OWNER_USER_ID)throw new SocialError('forbidden','ไม่มีสิทธิ์ใช้เครื่องมือเจ้าของระบบ',403);
+  if(request.method==='GET'){
+    const preview=await manualRetentionPreview(env,unixTime());
+    await env.DB.prepare('INSERT INTO administration_access_events(id,actor_id,scope,purpose,created_at)VALUES(?,?,?,?,?)').bind(safeUuid(),session.user_id,'deletion_queue','manual_retention_preview',unixTime()).run();
+    return json(preview);
+  }
+  const body=await readJson(request);
+  if(!['privacy','media'].includes(body.kind)||body.confirmation!=='DELETE EXPIRED')throw new SocialError('confirmation_required','กรุณาตรวจรายการและยืนยันการลบ',400);
+  await limited(env,'manual_retention_owner_hour',session.user_id,6,3600);
+  // Record the operator's intent before touching data, and the aggregate result
+  // after completion. Never record object keys or user details.
+  await env.DB.prepare('INSERT INTO administration_access_events(id,actor_id,scope,purpose,created_at)VALUES(?,?,?,?,?)').bind(safeUuid(),session.user_id,'deletion_queue','manual_retention_start:'+body.kind,unixTime()).run();
+  let result;
+  try{result=await executeManualRetention(env,body,unixTime());}
+  catch(error){
+    if(error.message==='manual_cleanup_preview_changed'||error.message==='manual_cleanup_invalid_confirmation')throw new SocialError('manual_cleanup_refresh','รายการเปลี่ยนแปลงหรือหมดอายุ กรุณาตรวจรายการใหม่',409);
+    if(error.message==='manual_cleanup_integrity_error')throw new SocialError('manual_cleanup_integrity_error','ตรวจพบความผิดปกติของข้อมูล จึงหยุดการล้าง',409);
+    throw error;
+  }
+  await env.DB.prepare('INSERT INTO administration_access_events(id,actor_id,scope,purpose,created_at)VALUES(?,?,?,?,?)').bind(safeUuid(),session.user_id,'deletion_queue','manual_retention_completed:'+body.kind+':'+result.affected,unixTime()).run();
+  return json(result);
 }
 
 async function moderationMemberQueues(request, env) {
@@ -2472,6 +2499,7 @@ export async function onRequest({ request, env }) {
     if (request.method === "GET" && path === "/api/social/moderation/overview") return await moderationOverview(request, env);
     if(request.method==='GET'&&path==='/api/social/moderation/capabilities')return await moderationCapabilities(request,env);
     if(request.method==='GET'&&path==='/api/social/moderation/members')return await moderationMemberQueues(request,env);
+    if(path==='/api/social/moderation/manual-retention'&&['GET','POST'].includes(request.method))return await moderationManualRetention(request,env);
     if (path === '/api/social/moderation/eligibility' && ['GET','POST'].includes(request.method)) {
       return await eligibilityModeration(request, env, await moderationAccess(request, env, ['safety_admin']));
     }
