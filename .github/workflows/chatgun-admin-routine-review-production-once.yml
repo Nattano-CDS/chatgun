@@ -1,0 +1,44 @@
+name: ChatGun routine Admin review one-time Production deployment
+on:
+  push:
+    branches:
+      - codex/prod-admin-routine-review-once-20261225
+    paths:
+      - '.github/workflows/chatgun-admin-routine-review-production-once.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chatgun-production-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: chatgun-production-public-social-once
+    steps:
+      - name: Checkout exact tested candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1982a9f91cf4b40e44c345bdf0b30e3d2b57a9da
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Build reviewed profile and gallery release
+        run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: public-21plus-profile-gallery-post-review
+      - name: Prepare pinned deployment CLI
+        run: npx --yes wrangler@4.156.0 --version
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Deploy Admin routine review and verify
+        run: node scripts/deploy-admin-routine-review.mjs
+        env:
+          EXPECTED_CANDIDATE_SHA: 1982a9f91cf4b40e44c345bdf0b30e3d2b57a9da
+          EXACT_CI_RUN_IDS: '[51801889971,51801889967,51801890012,51801890030,51801890027]'
+          CHATGUN_SOCIAL_RELEASE_CONFIRM: deploy-approved-admin-routine-review
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CHATGUN_ADMIN_ROUTINE_REVIEW_PAGES_TOKEN }}
