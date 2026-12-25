@@ -157,3 +157,51 @@ test('approved gallery policy receipt pins the four exact reviewed documents',as
   else{assert.ok(!body.includes('mailto:'));assert.ok(body.includes('href="./privacy.html"'));}
  }
 });
+
+test('post-review gallery publishes only newly acknowledged uploads and quarantines reported pending media',async()=>{
+ const {PUBLIC_GALLERY_POST_REVIEW_VERSIONS,publicGalleryPostReviewEnabled}=await import('../functions/_lib/admission-screen.js');
+ const {ONE_PIXEL_JPEG}=await import('./helpers/image.js');
+ const db=new TestD1({throughMigration:'0021_eligibility_review_requests.sql'}),objects=new Map();
+ const MEDIA={async put(key,bytes){objects.set(key,bytes)},async get(key){return objects.has(key)?{body:objects.get(key)}:null},async delete(key){objects.delete(key)}};
+ const env={...envFor(db),TERMS_VERSION:PUBLIC_GALLERY_POST_REVIEW_VERSIONS.terms,PRIVACY_VERSION:PUBLIC_GALLERY_POST_REVIEW_VERSIONS.privacy,
+  PUBLIC_21_PLUS_GALLERY_APPROVED:'true',PUBLIC_21_PLUS_GALLERY_POST_REVIEW_APPROVED:'true',PUBLIC_PROFILE_GALLERY_ENABLED:'true',MEDIA_QUARANTINE_ENABLED:'true',MEDIA};
+ const gallery='/api/social/public-gallery';
+ const upload=(session,key,ack)=>onRequest({env,request:new Request('https://chatgun.pages.dev'+gallery,{method:'POST',headers:{
+  cookie:`__Host-cg_session=${session.token}; __Host-cg_csrf=${session.csrf}`,origin:'https://chatgun.pages.dev','x-csrf-token':session.csrf,
+  'content-type':'image/jpeg','idempotency-key':key,...(ack?{'x-chatgun-gallery-publication':'immediate-v3'}:{})},body:ONE_PIXEL_JPEG})});
+ try{
+  assert.equal(publicGalleryPostReviewEnabled(env),true);
+  assert.equal(publicGalleryPostReviewEnabled({...env,PUBLIC_21_PLUS_GALLERY_POST_REVIEW_APPROVED:'false'}),false);
+  const a=await seed(db,env,'post-a'),b=await seed(db,env,'post-b'),old=await seed(db,envFor(db),'post-old');
+  assert.equal((await (await call(env,path('config'))).json()).profileGalleryImmediatePublication,true);
+  assert.equal((await call(env,gallery,old)).status,403);
+  const legacy=await upload(a,'pre-review-photo-0001',false);assert.equal(legacy.status,201);
+  const legacyId=(await legacy.json()).id;
+  const immediate=await upload(a,'post-review-photo-0002',true);assert.equal(immediate.status,201,await immediate.clone().text());
+  const {id,displayable,reviewStatus}=await immediate.json();assert.equal(displayable,true);assert.equal(reviewStatus,'pending');
+  assert.equal((await db.prepare("SELECT status FROM media_safety_reviews WHERE media_id=?").bind(id).first()).status,'pending');
+  assert.match((await db.prepare("SELECT object_key FROM social_media WHERE id=?").bind(id).first()).object_key,/^public-profile-v1\/post-review\//);
+  assert.equal((await call(env,gallery+'?user=post-a',b)).status,404);
+  assert.equal((await call(env,gallery+'/media/'+id,null)).status,401);
+  assert.equal((await call(env,gallery+'/media/'+legacyId,a)).status,404);
+  assert.equal((await call(env,gallery+'/media/'+id,a)).status,200);
+  await db.prepare("UPDATE member_profiles SET discovery_visible=1,latitude=13.76,longitude=100.5,accuracy=5000,located_at=? WHERE user_id='post-a'").bind(unixTime()).run();
+  const visible=await (await call(env,gallery+'?user=post-a',b)).json();assert.deepEqual(visible.photos.map(p=>p.id),[id]);
+  assert.equal(visible.photos[0].displayable,true);
+  assert.equal((await call(env,gallery+'/media/'+id,b)).status,200);
+  assert.equal((await call(env,gallery,a,{action:'select',id})).status,200);
+  assert.equal((await call(env,gallery,a,{action:'select',id:legacyId})).status,409);
+  assert.equal((await call(env,path('reports/media'),b,{mediaId:id,reason:'privacy',details:'Synthetic report'})).status,201);
+  assert.equal((await call(env,gallery+'/media/'+id,b)).status,404);
+  assert.equal((await (await call(env,gallery+'?user=post-a',b)).json()).photos.length,0);
+  const own=(await (await call(env,gallery,a)).json()).photos;
+  assert.equal(own.find(p=>p.id===id).displayable,false);
+  assert.equal(own.find(p=>p.id===id).selected,false);
+  await db.prepare("UPDATE media_safety_reviews SET status='rejected',category='prohibited' WHERE media_id=?").bind(id).run();
+  assert.equal((await call(env,gallery+'/media/'+id,b)).status,404);
+  await db.prepare("UPDATE media_safety_reviews SET status='released',category='general' WHERE media_id=?").bind(legacyId).run();
+  assert.equal((await call(env,gallery+'/media/'+legacyId,b)).status,200);
+  assert.equal((await call(env,path('blocks'),a,{action:'block',target:'post-b'})).status,200);
+  assert.equal((await call(env,gallery+'/media/'+legacyId,b)).status,404);
+ }finally{db.close();}
+});

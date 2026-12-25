@@ -744,3 +744,44 @@ test('public profile gallery adds phone photos, shows moderation status, selects
   expect(requests).toContain('POST /api/social/public-gallery');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+test('post-review gallery shows acknowledged pending images normally and preserves legacy review hold',async({page})=>{
+ const {ONE_PIXEL_PNG}=await import('../test/helpers/image.js');
+ let photos=[{id:'legacy-pending',review_status:'pending',displayable:false,selected:false}];
+ const core={...config,publicSocialCore:true,profileGalleryEnabled:true,profileGalleryImmediatePublication:true,friendRequestsEnabled:true,ratingsEnabled:false,mediaUploadEnabled:false,moderationToolsEnabled:true,adminAccessStandaloneEnabled:true,onlineStatusEnabled:false};
+ await page.route('**/api/social/config',r=>r.fulfill({json:core}));
+ await page.route('**/api/social/relationships',r=>r.fulfill({json:{relationships:[]}}));
+ await page.route('**/api/social/public-gallery**',async r=>{
+   const req=r.request(),url=new URL(req.url());
+   if(url.pathname.includes('/media/'))return r.fulfill({contentType:'image/png',body:Buffer.from(ONE_PIXEL_PNG)});
+   if(req.method()==='GET')return r.fulfill({json:{photos,limit:12}});
+   if(req.headers()['content-type']==='image/jpeg'){
+     expect(req.headers()['x-chatgun-gallery-publication']).toBe('immediate-v3');
+     photos.unshift({id:'post-review-photo',review_status:'pending',displayable:true,selected:false});
+     return r.fulfill({status:201,json:{id:'post-review-photo',reviewStatus:'pending',displayable:true}});
+   }
+   if(req.postDataJSON().action==='select')photos=photos.map(p=>({...p,selected:p.id===req.postDataJSON().id}));
+   return r.fulfill({json:{ok:true}});
+ });
+ await page.goto('/app/?tab=profile');
+ await expect(page.locator('[data-cg-photo="legacy-pending"]')).toContainText('รอผู้ดูแลตรวจสอบ');
+ await page.locator('#cg-photo-add').click();
+ await expect(page.locator('#cg-upload-publication-notice')).toContainText('แสดงทันที');
+ await expect(page.locator('#cg-upload-submit')).toHaveText('เผยแพร่รูป');
+ await page.locator('#cg-profile-files').setInputFiles({name:'phone.png',mimeType:'image/png',buffer:Buffer.from(ONE_PIXEL_PNG)});
+ await expect(page.locator('#cg-upload-submit')).toBeEnabled();await page.locator('#cg-upload-submit').click();
+ await expect(page.locator('#cg-profile-upload-dialog')).toBeHidden();
+ await expect(page.locator('[data-cg-photo="post-review-photo"] img')).toBeVisible();
+ await expect(page.locator('[data-cg-photo="legacy-pending"] img')).toHaveCount(0);
+ await page.locator('[data-cg-photo="post-review-photo"]').click();
+ await expect(page.locator('#cg-photo-detail img')).toBeVisible();
+ await expect(page.locator('[data-cg-photo-action="select"]')).toBeEnabled();
+ await page.locator('[data-cg-photo-action="select"]').click();
+ await expect(page.locator('#cg-profile-avatar img')).toHaveCount(1);
+ await page.reload();
+ await expect(page.locator('[data-cg-photo="post-review-photo"] img')).toBeVisible();
+ await page.locator('#view-own-profile').click();
+ await expect(page.locator('[data-cg-member-photo="post-review-photo"] img')).toBeVisible();
+ await expect(page.locator('[data-cg-member-photo="legacy-pending"]')).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

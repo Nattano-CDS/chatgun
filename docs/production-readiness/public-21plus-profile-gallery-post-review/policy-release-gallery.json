@@ -1,0 +1,23 @@
+{
+  "scope": "public-21plus-line-google-text-social-general-profile-gallery-post-review",
+  "ownerApproved": true,
+  "qualifiedReviewConfirmedByOwner": true,
+  "manualMediaReviewAndRetentionConfirmedByOwner": true,
+  "immediatePublicationConsentAndLegacyHoldApproved": true,
+  "timezone": "Asia/Bangkok",
+  "effectiveDate": "2026-12-25",
+  "confirmationSource": "On 2026-12-25 the owner confirmed the exact four policy pages at commit 0a91ff3e6d0d0fab1a6be9a5aa82a6fd27759835: ตรวจทานจริงแล้ว อนุมัติ และพร้อมดูแลเอง. Owner separately confirmed new immediate-publication uploads with advance notice; legacy pending uploads remain held. Owner approved one-time scoped Production deployment and token revocation. This is the owner's confirmation, not independent certification of legal compliance.",
+  "versions": {
+    "adultNotice": "adult-public-21plus-social-v1",
+    "terms": "terms-public-social-gallery-v3",
+    "privacy": "privacy-public-social-gallery-v3",
+    "beta": "beta-public-21plus-social-gallery-v3",
+    "deletion": "deletion-public-social-gallery-v3"
+  },
+  "files": {
+    "beta-notice.html": "f214009eb1b1f65203d274920f65fae2534dc8f3d1fbf1b19b54953385560514",
+    "data-deletion.html": "109790c69bd0ac40143f04dbec1324ab897ffd146610b920d61708b7ae0dcdc6",
+    "privacy.html": "5dc1a5632f6894e2925f6bb85f83ee5b5eda53ca36982122fea9168a05ad07d6",
+    "terms.html": "c9f056a80ee909b072e55c49d95e3e1e78e331fc4a149dd6ff2ef17ebfb0f499"
+  }
+}

@@ -34,10 +34,19 @@ export const PUBLIC_GALLERY_VERSIONS = Object.freeze({
   terms: 'terms-public-social-gallery-v2',
   privacy: 'privacy-public-social-gallery-v2',
 });
+export const PUBLIC_GALLERY_POST_REVIEW_VERSIONS = Object.freeze({
+  adultNotice: PUBLIC_SOCIAL_VERSIONS.adultNotice,
+  terms: 'terms-public-social-gallery-v3',
+  privacy: 'privacy-public-social-gallery-v3',
+});
 const samePublicVersions = (env, v) => env.ADULT_NOTICE_VERSION === v.adultNotice
   && env.TERMS_VERSION === v.terms && env.PRIVACY_VERSION === v.privacy;
 export function publicGalleryPolicyApproved(env) {
-  return samePublicVersions(env, PUBLIC_GALLERY_VERSIONS) && enabled(env.PUBLIC_21_PLUS_GALLERY_APPROVED);
+  return enabled(env.PUBLIC_21_PLUS_GALLERY_APPROVED) && (samePublicVersions(env, PUBLIC_GALLERY_VERSIONS) || publicGalleryPostReviewPolicyApproved(env));
+}
+export function publicGalleryPostReviewPolicyApproved(env) {
+  return enabled(env.PUBLIC_21_PLUS_GALLERY_APPROVED) && enabled(env.PUBLIC_21_PLUS_GALLERY_POST_REVIEW_APPROVED)
+    && samePublicVersions(env, PUBLIC_GALLERY_POST_REVIEW_VERSIONS);
 }
 export function publicSocialCoreMode(env) {
   return environment(env) === 'production'
@@ -58,8 +67,11 @@ export function publicProfileGalleryEnabled(env) {
     && typeof env.MEDIA?.put === 'function' && typeof env.MEDIA?.get === 'function'
     && typeof env.MEDIA?.delete === 'function';
 }
+export function publicGalleryPostReviewEnabled(env) {
+  return publicProfileGalleryEnabled(env) && publicGalleryPostReviewPolicyApproved(env);
+}
 export function publicCoreEligibility(env) {
-  return publicSocialCoreMode(env) && (publicGalleryPolicyApproved(env) ? 'gallery-v2' : true);
+  return publicSocialCoreMode(env) && (publicGalleryPostReviewPolicyApproved(env) ? 'gallery-v3' : publicGalleryPolicyApproved(env) ? 'gallery-v2' : true);
 }
 
 // A distinct public account-only release is independent of the signup switch.

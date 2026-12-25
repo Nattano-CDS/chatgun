@@ -6,7 +6,7 @@ import { getSession, hasRecentAuthentication, rateLimit, requireCsrf, unixTime }
 import { RequestError, failure, json, readJson, requireSameOrigin } from "../../_lib/http.js";
 import { sanitizeImage } from "../../_lib/image.js";
 import { acceptanceFlowEnabled, currentAcceptance } from "../../_lib/acceptance.js";
-import { publicAccountOnlyMode, publicRegistrationEnabled, publicSocialCoreMode, publicProfileGalleryEnabled, publicCoreEligibility } from "../../_lib/admission-screen.js";
+import { publicAccountOnlyMode, publicRegistrationEnabled, publicSocialCoreMode, publicProfileGalleryEnabled, publicGalleryPostReviewEnabled, publicCoreEligibility } from "../../_lib/admission-screen.js";
 import { selfDeclaredAdult } from "../../_lib/age.js";
 import { requireCloudflareAdminAccess } from "../../_lib/cloudflare-admin-access.js";
 import { standaloneAdminEnabled, adminAccessContext, getAdminAccessSession, startAdminAccessSession, adminCsrfValid, logAdminAccessFailure } from '../../_lib/cloudflare-admin-session.js';
@@ -379,7 +379,7 @@ async function config(env) {
     friendRequestsEnabled: socialAppEnabled && !accountOnly && enabled(env.FRIEND_REQUESTS_ENABLED),
     messagingEnabled: !accountOnly && enabled(env.MESSAGING_ENABLED),
     mediaUploadEnabled: !accountOnly && enabled(env.MEDIA_UPLOAD_ENABLED),
-    ...(publicSocialCoreMode(env) ? {profileGalleryEnabled:publicProfileGalleryEnabled(env)} : {}),
+    ...(publicSocialCoreMode(env) ? {profileGalleryEnabled:publicProfileGalleryEnabled(env),profileGalleryImmediatePublication:publicGalleryPostReviewEnabled(env)} : {}),
     mediaQuarantineEnabled: enabled(env.MEDIA_QUARANTINE_ENABLED),
     ratingsEnabled: !accountOnly && enabled(env.RATINGS_ENABLED),
     identityVerificationEnabled: !accountOnly && enabled(env.IDENTITY_VERIFICATION_ENABLED),
@@ -1847,17 +1847,18 @@ async function reportMedia(request, env) {
   const reasons = new Set(["harassment", "ncii", "minor_safety", "sexual_content", "violence", "privacy", "spam", "other"]);
   if (!reasons.has(body.reason)) throw new SocialError("invalid_category", "กรุณาเลือกเหตุผลการรายงาน");
   const media = await env.DB.prepare(`
-    SELECT m.owner_user_id,m.state,m.purpose,m.object_key,p.visibility,review.status review_status,review.category review_category
+    SELECT m.owner_user_id,m.state,m.purpose,m.object_key,p.visibility,review.status review_status,review.category review_category,
+       CASE WHEN ${publicGalleryDisplaySql(env,'m','review')} THEN 1 ELSE 0 END gallery_displayable
     FROM social_media m JOIN media_safety_reviews review ON review.media_id=m.id
     LEFT JOIN profile_photos p ON p.media_id=m.id
     WHERE m.id=?
   `).bind(mediaId).first();
   if(publicSocialCoreMode(env)){
-    if(!publicProfileGalleryEnabled(env)||!media||!publicGalleryKey(media.object_key)||media.purpose!=='gallery'||media.visibility!=='public'||media.review_category!=='general')throw new SocialError('not_found','ไม่พบรูปภาพ',404);
+    if(!publicProfileGalleryEnabled(env)||!media||!publicGalleryKey(media.object_key)||media.purpose!=='gallery'||media.visibility!=='public'||!media.gallery_displayable)throw new SocialError('not_found','ไม่พบรูปภาพ',404);
     await requirePublicGalleryViewer(env,session.user_id,media.owner_user_id);
   }
   if (!media || media.owner_user_id === session.user_id || media.state !== "active"
-    || !await approvedMediaForViewer(env, media, session.user_id)
+    || !(publicSocialCoreMode(env) ? media.gallery_displayable : await approvedMediaForViewer(env, media, session.user_id))
     || !(media.purpose==='chat'?await accessibleChatAsset(env,mediaId,session.user_id):['profile','gallery'].includes(media.purpose)&&await canViewPhoto(env.DB,session.user_id,media))
     || !await mayViewProfile(env.DB, env, session.user_id, media.owner_user_id)) {
     throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
@@ -2142,6 +2143,17 @@ async function mayViewProfile(db, env, viewer, owner) {
 // Public gallery is a new, isolated surface. Legacy photos, chat media,
 // private-album grants, likes, comments and identity evidence are not exposed.
 const PUBLIC_GALLERY_PREFIX = 'public-profile-v1/';
+const PUBLIC_GALLERY_POST_REVIEW_PREFIX = PUBLIC_GALLERY_PREFIX+'post-review/';
+// Only new uploads that explicitly acknowledge immediate publication receive this key.
+// Existing pre-review uploads keep their original keys and remain hidden until approved.
+// Reports quarantine unreviewed images pending an actual media moderation decision.
+function publicGalleryDisplaySql(env, media='m', review='r') {
+  const released=`(${review}.status='released' AND ${review}.category='general')`;
+  if(!publicGalleryPostReviewEnabled(env))return released;
+  return `(${released} OR (${review}.status='pending' AND COALESCE(${review}.category,'general')='general'
+    AND ${media}.object_key LIKE 'public-profile-v1/post-review/%'
+    AND NOT EXISTS(SELECT 1 FROM media_reports photo_report WHERE photo_report.media_id=${media}.id)))`;
+}
 const PUBLIC_GALLERY_MAX_BYTES = 512 * 1024;
 const PUBLIC_GALLERY_MAX_ATTEMPTS = 2000; // lifetime allocation: <= 1000 MiB, even with orphaned files
 const publicGalleryKey = value => typeof value==='string' && value.startsWith(PUBLIC_GALLERY_PREFIX);
@@ -2206,15 +2218,16 @@ async function publicProfileGallery(request, env) {
     await requirePublicGalleryViewer(env,actor,owner);
     const rows=await env.DB.prepare(`
       SELECT p.media_id id,p.created_at,r.status review_status,r.category review_category,
-             CASE WHEN mp.selected_photo_id=p.media_id AND r.status='released' AND r.category='general' AND m.state='active' THEN 1 ELSE 0 END selected
+             CASE WHEN m.state='active' AND ${publicGalleryDisplaySql(env)} THEN 1 ELSE 0 END displayable,
+             CASE WHEN mp.selected_photo_id=p.media_id AND m.state='active' AND ${publicGalleryDisplaySql(env)} THEN 1 ELSE 0 END selected
       FROM profile_photos p JOIN social_media m ON m.id=p.media_id AND m.owner_user_id=p.owner_user_id
       JOIN media_safety_reviews r ON r.media_id=m.id JOIN member_profiles mp ON mp.user_id=p.owner_user_id
       WHERE p.owner_user_id=? AND p.visibility='public' AND m.purpose='gallery' AND m.object_key LIKE 'public-profile-v1/%'
-       AND ((m.state='active' AND r.status='released' AND r.category='general')
+       AND ((m.state='active' AND ${publicGalleryDisplaySql(env)})
        OR (p.owner_user_id=? AND ((m.state='active' AND r.status='pending') OR (r.status='rejected' AND m.state IN ('active','pending_deletion')))))
       ORDER BY p.created_at DESC,p.media_id DESC LIMIT 12
     `).bind(owner,actor).all();
-    return json({photos:(rows.results||[]).map(p=>({id:p.id,created_at:p.created_at,review_status:p.review_status,selected:!!p.selected})),limit:12});
+    return json({photos:(rows.results||[]).map(p=>({id:p.id,created_at:p.created_at,review_status:p.review_status,displayable:!!p.displayable,selected:!!p.selected})),limit:12});
   }
   if(request.headers.get('content-type')==='image/jpeg'){
     await limited(env,'public_gallery_upload_user_hour',actor,12,3600);
@@ -2226,7 +2239,8 @@ async function publicProfileGallery(request, env) {
       if(!prior)throw new SocialError('idempotency_conflict','รูปเดิมไม่พร้อมใช้งาน กรุณาเลือกใหม่',409);
       return json({id:prior.media_id,idempotentReplay:true},200);
     }
-    const timestamp=unixTime(),id=safeUuid(),objectKey=PUBLIC_GALLERY_PREFIX+safeUuid();
+    const immediate=publicGalleryPostReviewEnabled(env)&&request.headers.get('x-chatgun-gallery-publication')==='immediate-v3';
+    const timestamp=unixTime(),id=safeUuid(),objectKey=(immediate?PUBLIC_GALLERY_POST_REVIEW_PREFIX:PUBLIC_GALLERY_PREFIX)+safeUuid();
     let putAttempted=false;
     try{
       const count=await env.DB.prepare('SELECT COUNT(*) n FROM profile_photos WHERE owner_user_id=?').bind(actor).first();
@@ -2253,7 +2267,7 @@ async function publicProfileGallery(request, env) {
       if(String(error).includes('gallery_capacity_exceeded'))throw new SocialError('gallery_full','อัปโหลดได้สูงสุด 12 รูป',409);
       throw error;
     }
-    return json({id,reviewStatus:'pending'},201);
+    return json({id,reviewStatus:'pending',displayable:immediate},201);
   }
   const body=await readJson(request),id=identifier(body.id,'ไม่พบรูปภาพ');
   await limited(env,'public_gallery_manage_user_hour',actor,30,3600);
@@ -2274,10 +2288,10 @@ async function publicProfileGallery(request, env) {
   if(body.action==='select'){
     const result=await env.DB.prepare(`UPDATE member_profiles SET selected_photo_id=?,updated_at=? WHERE user_id=?
       AND EXISTS (SELECT 1 FROM profile_photos p JOIN social_media m ON m.id=p.media_id AND m.state='active'
-        JOIN media_safety_reviews r ON r.media_id=m.id AND r.status='released' AND r.category='general'
+        JOIN media_safety_reviews r ON r.media_id=m.id AND ${publicGalleryDisplaySql(env)}
         WHERE p.media_id=? AND p.owner_user_id=? AND p.visibility='public' AND m.object_key LIKE 'public-profile-v1/%')`)
       .bind(id,unixTime(),actor,id,actor).run();
-    if(!Number(result.meta?.changes||0))throw new SocialError('photo_not_approved','รูปนี้ยังไม่ได้รับอนุมัติ',409);
+    if(!Number(result.meta?.changes||0))throw new SocialError('photo_not_approved','รูปนี้ยังไม่สามารถเผยแพร่ได้',409);
     return json({ok:true});
   }
   throw new SocialError('invalid_action','คำขอไม่ถูกต้อง');
@@ -2291,7 +2305,7 @@ async function publicProfileGalleryMedia(request,env,id){
     FROM social_media m JOIN profile_photos p ON p.media_id=m.id AND p.owner_user_id=m.owner_user_id
     JOIN media_safety_reviews r ON r.media_id=m.id
     WHERE m.id=? AND m.purpose='gallery' AND m.state='active' AND m.object_key LIKE 'public-profile-v1/%'
-      AND p.visibility='public' AND r.status='released' AND r.category='general'`).bind(identifier(id,'ไม่พบรูปภาพ')).first();
+      AND p.visibility='public' AND ${publicGalleryDisplaySql(env)}`).bind(identifier(id,'ไม่พบรูปภาพ')).first();
   if(!media)throw new SocialError('not_found','ไม่พบรูปภาพ',404);
   await requirePublicGalleryViewer(env,session.user_id,media.owner_user_id);
   await limited(env,'public_gallery_media_user_hour',session.user_id,180,3600);

@@ -28,6 +28,8 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
   const detail=document.querySelector('#cg-photo-detail'),photoStatus=document.querySelector('#cg-photo-status'),controls=document.querySelector('#cg-photo-controls');
   let uploads=[],reading=false,uploading=false,viewed=null,photoBusy=false;
   const canUseGallery=()=>getState().config.profileGalleryEnabled===true;
+  const immediatePublication=()=>getState().config.profileGalleryImmediatePublication===true;
+  const canDisplay=p=>p?.displayable===true||p?.review_status==='released';
   const imageStatus={pending:'รอผู้ดูแลตรวจสอบ',rejected:'ไม่ผ่านการตรวจสอบ'};
   async function preparePhoto(file){
     if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>15*1024*1024)throw Error('เลือกรูป JPG, PNG หรือ WebP ขนาดไม่เกิน 15 MB');
@@ -66,6 +68,8 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
   function openUploadDialog(){
     if(!canUseGallery()||uploading)return;
     uploads=[];picker.value='';uploadStatus.textContent='';
+    document.querySelector('#cg-upload-publication-notice').textContent=immediatePublication()?'เมื่อกดเผยแพร่ รูปทั่วไปของคุณจะแสดงทันทีให้สมาชิกที่มีสิทธิ์ดูโปรไฟล์ และผู้ดูแลจะตรวจสอบภายหลัง ห้ามอัปโหลดรูปต้องห้ามหรือรูปที่ไม่มีสิทธิ์เผยแพร่':'เลือกรูปทั่วไปของคุณ (JPG, PNG หรือ WebP) รูปจะรอ Admin ตรวจสอบก่อนแสดงให้สมาชิกคนอื่นเห็น';
+    submit.textContent=immediatePublication()?'เผยแพร่รูป':'ส่งรูปให้ตรวจสอบ';
     renderUpload();uploadDialog.showModal();
   }
   picker.addEventListener('change',async()=>{
@@ -88,13 +92,13 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
     uploading=true;renderUpload();let failure='';
     try{
       for(const item of uploads.filter(i=>!i.done)){
-        uploadStatus.textContent='กำลังส่งรูปให้ผู้ดูแลตรวจสอบ…';
-        try{await sendPhoto(item.blob,item.key);item.done=true;renderUpload();}catch(error){failure=error.message;break;}
+        uploadStatus.textContent=immediatePublication()?'กำลังเผยแพร่รูป…':'กำลังส่งรูปให้ผู้ดูแลตรวจสอบ…';
+        try{await sendPhoto(item.blob,item.key,immediatePublication());item.done=true;renderUpload();}catch(error){failure=error.message;break;}
       }
       await reloadGallery();
       const saved=uploads.filter(i=>i.done).length;
-      uploadStatus.textContent=failure?`ส่งแล้ว ${saved} รูป · ${failure} · สามารถลองส่งรูปที่เหลืออีกครั้ง`:`ส่งแล้ว ${saved} รูป · รอผู้ดูแลตรวจสอบ`;
-      if(!failure){uploadDialog.close();notify('ส่งรูปแล้ว รอผู้ดูแลตรวจสอบ');}
+      uploadStatus.textContent=failure?`ส่งแล้ว ${saved} รูป · ${failure} · สามารถลองส่งรูปที่เหลืออีกครั้ง`:`ส่งแล้ว ${saved} รูป · ${immediatePublication()?'เผยแพร่แล้ว รอตรวจภายหลัง':'รอผู้ดูแลตรวจสอบ'}`;
+      if(!failure){uploadDialog.close();notify(immediatePublication()?'เผยแพร่รูปแล้ว':'ส่งรูปแล้ว รอผู้ดูแลตรวจสอบ');}
     }catch(error){uploadStatus.textContent='โหลดผลไม่สำเร็จ: '+error.message;}finally{uploading=false;renderUpload();}
   });
   function openViewer(p,own){
@@ -102,13 +106,13 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
     viewed={p,own};
     photoStatus.textContent='';
     detail.replaceChildren();
-    if(p.review_status==='released'){
+    if(canDisplay(p)){
       const img=document.createElement('img');img.alt='รูปโปรไฟล์';img.src=mediaUrl(p.id);
       img.addEventListener('error',()=>{photoStatus.textContent='ไม่สามารถแสดงรูปได้ หรือสิทธิ์การเข้าถึงเปลี่ยนแปลงแล้ว';},{once:true});detail.append(img);
     }else{
       const label=document.createElement('div');label.className='cg-photo-review';label.textContent=imageStatus[p.review_status]||'ยังไม่เผยแพร่';detail.append(label);
     }
-    controls.innerHTML=own?`<button type="button" class="secondary" data-cg-photo-action="select" ${p.review_status!=='released'||p.selected?'disabled':''}>${p.selected?'รูปโปรไฟล์ปัจจุบัน':'ใช้เป็นรูปโปรไฟล์'}</button><button type="button" class="secondary" data-cg-photo-action="delete">ลบรูปภาพ</button>`:`<button type="button" class="secondary" data-cg-photo-action="report">รายงานรูปภาพ</button>`;
+    controls.innerHTML=own?`<button type="button" class="secondary" data-cg-photo-action="select" ${!canDisplay(p)||p.selected?'disabled':''}>${p.selected?'รูปโปรไฟล์ปัจจุบัน':'ใช้เป็นรูปโปรไฟล์'}</button><button type="button" class="secondary" data-cg-photo-action="delete">ลบรูปภาพ</button>`:`<button type="button" class="secondary" data-cg-photo-action="report">รายงานรูปภาพ</button>`;
     photoDialog.showModal();
   }
   photoDialog.querySelector('[data-cg-photo-close]').addEventListener('click',()=>{if(!photoBusy)photoDialog.close();});
@@ -123,7 +127,7 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
     if(action==='delete'&&!confirm('ลบรูปนี้หรือไม่? รูปจะถูกซ่อนทันทีและส่งเข้าคิวลบไฟล์'))return;
     photoBusy=true;[...controls.querySelectorAll('button')].forEach(b=>b.disabled=true);
     try{await managePhoto(action,p.id);await reloadGallery();photoDialog.close();notify(action==='delete'?'ลบรูปแล้วและส่งเข้าคิวลบไฟล์':'ตั้งรูปโปรไฟล์แล้ว');}
-    catch(error){photoStatus.textContent=error.message;[...controls.querySelectorAll('button')].forEach(b=>b.disabled=b.dataset.cgPhotoAction==='select'&&(p.review_status!=='released'||p.selected));}
+    catch(error){photoStatus.textContent=error.message;[...controls.querySelectorAll('button')].forEach(b=>b.disabled=b.dataset.cgPhotoAction==='select'&&(!canDisplay(p)||p.selected));}
     finally{photoBusy=false;}
   });
 
@@ -151,7 +155,7 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
     $('cg-profile-header-name').textContent=p.name||'โปรไฟล์';
     $('cg-profile-bio').textContent=p.bio||'ยังไม่ได้เพิ่มคำแนะนำตัว';
     const avatar=$('cg-profile-avatar');
-    const chosen=canUseGallery()?state.myGallery.find(i=>i.selected&&i.review_status==='released'):null;
+    const chosen=canUseGallery()?state.myGallery.find(i=>i.selected&&canDisplay(i)):null;
     const nextAvatar=JSON.stringify([p.name,chosen?.id]);
     if(nextAvatar!==avatarSignature||(avatarRetryAt>0&&Date.now()>=avatarRetryAt)){
       avatarSignature=nextAvatar;avatarRetryAt=0;avatar.textContent=Array.from(p.name||'C')[0]||'C';
@@ -171,13 +175,13 @@ export function mountPublicProfile({root, getState, openFriends, refresh, escape
     if(!values.length)interests.textContent='ยังไม่ได้เพิ่มความสนใจ';
     const enabled=canUseGallery();
     const gallery=$('cg-profile-gallery'),photos=enabled?state.myGallery:[];
-    const signature=JSON.stringify([enabled,photos.map(p=>[p.id,p.review_status,p.selected])]);
+    const signature=JSON.stringify([enabled,photos.map(p=>[p.id,p.review_status,p.displayable,p.selected])]);
     if(signature!==gallerySignature){gallerySignature=signature;gallery.innerHTML=photos.map(photo=>{
       const status=photo.review_status;
-      if(status!=='released')return `<article><button type="button" class="cg-photo-review" data-cg-photo="${escape(photo.id)}">${escape(imageStatus[status]||'ยังไม่เผยแพร่')}</button></article>`;
+      if(!canDisplay(photo))return `<article><button type="button" class="cg-photo-review" data-cg-photo="${escape(photo.id)}">${escape(imageStatus[status]||'ยังไม่เผยแพร่')}</button></article>`;
       return `<article><button type="button" data-cg-photo="${escape(photo.id)}" aria-label="ดูรูปภาพ"><img src="${escape(mediaUrl(photo.id))}" loading="lazy" alt="รูปโปรไฟล์"></button>${photo.selected?'<span class="cg-selected-photo">รูปหลัก</span>':''}</article>`;
     }).join('')+`<button id="cg-photo-add" type="button" class="cg-photo-add" ${enabled&&photos.length<12?'':'disabled'}><b aria-hidden="true">+</b>เพิ่มรูปภาพ</button>`;}
-    $('cg-profile-gallery-status').textContent=enabled?`${photos.length}/12 รูป · รูปใหม่รอผู้ดูแลตรวจสอบก่อนเผยแพร่`:'การอัปโหลดรูปภาพยังไม่เปิดใช้งาน';
+    $('cg-profile-gallery-status').textContent=enabled?`${photos.length}/12 รูป · ${immediatePublication()?'รูปใหม่เผยแพร่ทันทีและตรวจสอบภายหลัง':'รูปใหม่รอผู้ดูแลตรวจสอบก่อนเผยแพร่'}`:'การอัปโหลดรูปภาพยังไม่เปิดใช้งาน';
   }
   root.addEventListener('click',event=>{
     const b=event.target.closest('button');if(!b)return;
