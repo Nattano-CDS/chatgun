@@ -1,0 +1,44 @@
+name: ChatGun approved profile gallery one-time Production deployment
+on:
+  push:
+    branches:
+      - codex/prod-gallery-once-20261225
+    paths:
+      - '.github/workflows/chatgun-gallery-production-once.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chatgun-production-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: chatgun-production-public-social-once
+    steps:
+      - name: Checkout exact tested candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 92cadd197fb97ede466c6a70b24cae1ce314a7c3
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Build reviewed profile and gallery release
+        run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: public-21plus-profile-gallery
+      - name: Prepare pinned deployment CLI
+        run: npx --yes wrangler@4.156.0 --version
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Deploy approved profile gallery and verify
+        run: node scripts/deploy-public-profile-gallery.mjs
+        env:
+          EXPECTED_CANDIDATE_SHA: 92cadd197fb97ede466c6a70b24cae1ce314a7c3
+          EXACT_CI_RUN_IDS: '[51773149547,51773149548,51773149549,51773149563,51773149647]'
+          CHATGUN_SOCIAL_RELEASE_CONFIRM: deploy-approved-public-profile-gallery-21plus
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CHATGUN_PUBLIC_GALLERY_PAGES_TOKEN }}
