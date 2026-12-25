@@ -18,6 +18,16 @@
       <div class="auth-mark" aria-hidden="true"><img src="./logo.svg" alt=""></div>
       <p class="auth-kicker">เข้าสู่ ChatGun</p>
       <h2 id="auth-heading">เข้าสู่ระบบด้วยบัญชีเดิม</h2><p id="auth-description">การสมัครบัญชีใหม่ยังไม่เปิดเป็นสาธารณะ</p>
+      <section id="admission-screen" class="admission-screen" aria-labelledby="admission-heading" hidden>
+        <h3 id="admission-heading">ตรวจสิทธิ์สมัครสมาชิก</h3>
+        <p>นี่คือการทดสอบขั้นตอนตรวจอายุ ยังไม่เปิดสมัครสมาชิกจริง วันเกิดจะใช้ตรวจสิทธิ์เท่านั้นและไม่บันทึกไว้ในบัญชี</p>
+        <form id="admission-form">
+          <label for="admission-dob">วันเดือนปีเกิด</label>
+          <input type="date" id="admission-dob" autocomplete="off" required>
+          <button type="submit" id="admission-submit">ตรวจสิทธิ์</button>
+          <p id="admission-result" role="status" aria-live="polite"></p>
+        </form>
+      </section>
       <div class="providers"><button type="button" data-provider="line" class="line">ดำเนินการต่อด้วย LINE</button><button type="button" data-provider="facebook" class="facebook">ดำเนินการต่อด้วย Facebook</button><button type="button" data-provider="google" class="google">ดำเนินการต่อด้วย Google</button></div>
       <p id="social-consent" class="social-consent">เมื่อดำเนินการต่อ ChatGun จะรับชื่อ รูปโปรไฟล์ และอีเมลเท่าที่ผู้ให้บริการอนุญาต เพื่อยืนยันบัญชีเดิมและรักษาความปลอดภัยในการเข้าสู่ระบบ</p>
       <div id="turnstile" class="turnstile" aria-label="การตรวจสอบความปลอดภัย"></div>

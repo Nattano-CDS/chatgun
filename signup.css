@@ -1,1 +1,14 @@
 .signup-panel>#auth-description{margin:-7px 0 0;color:var(--near-muted);font-size:15px;line-height:1.7}.providers{display:grid;gap:10px;margin-top:2px}.providers button{min-height:48px;padding:11px 16px;border:1px solid var(--near-line);border-radius:14px;background:#fff;color:var(--near-ink);font-weight:700;cursor:pointer}.providers button:hover{transform:translateY(-1px);border-color:#cfc0e3;background:#fdfbff}.providers button:focus-visible{outline:3px solid var(--near-lime);outline-offset:2px}.providers .line{border-color:#90dea9;color:#009f3c}.providers .facebook{color:#1769d1}.providers .google{color:#326ee8}.providers button:disabled{opacity:.55;cursor:wait;transform:none}.social-consent{margin:-2px 0 0;color:var(--near-muted);font-size:12px;line-height:1.7}.turnstile{min-height:65px;display:flex;justify-content:center;align-items:center}.turnstile-retry{display:block;margin:-5px auto 0;padding:9px 16px;border:1px solid var(--near-violet);border-radius:999px;background:#fff;color:var(--near-violet-dark);font-weight:700;cursor:pointer}.turnstile-retry[hidden]{display:none}#message.ok{color:#23744d}@media(max-width:380px){.turnstile{transform:scale(.88);transform-origin:center}}
+
+/* Isolated admission-screen rehearsal; touch-friendly at narrow widths. */
+.admission-screen[hidden] { display: none; }
+.admission-screen { text-align: left; border: 1px solid #e0e5ef; border-radius: 16px; padding: 16px; margin: 16px 0; background: #f8faff; }
+.admission-screen h3 { margin: 0 0 8px; font-size: 1.05rem; }
+.admission-screen p { margin: 0 0 12px; line-height: 1.55; font-size: .875rem; }
+#admission-form { display: grid; gap: 10px; }
+#admission-form label { font-weight: 600; font-size: .875rem; }
+#admission-dob { display: block; width: 100%; min-width: 0; box-sizing: border-box; min-height: 48px; font: inherit; font-size: 16px; padding: 10px; border: 1px solid #c8d2e1; border-radius: 10px; background: white; color: #17213c; }
+#admission-submit { min-height: 48px; border: 0; border-radius: 10px; font: inherit; font-weight: 700; background: #3158d5; color: white; cursor: pointer; }
+#admission-submit:disabled { opacity: .65; cursor: wait; }
+#admission-result { margin: 0; color: #293651; overflow-wrap: anywhere; }
+#admission-result:empty { display: none; }

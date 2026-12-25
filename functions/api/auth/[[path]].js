@@ -1,5 +1,6 @@
 import { constantTimeEqual, hmac, randomOtp, randomToken, safeUuid, sha256 } from "../../_lib/crypto.js";
 import { enabledOAuthProviders } from "../../_lib/oauth-provider-gates.js";
+import { admissionScreeningEnabled, publicRegistrationEnabled, screenAdmission } from "../../_lib/admission-screen.js";
 import { eligibilityRequest } from '../../_lib/eligibility-review.js';
 import {
   CSRF_COOKIE,
@@ -95,7 +96,7 @@ async function startOtp(request, env) {
   requireSameOrigin(request);
   const body = await readJson(request);
   if (body.channel !== "email" || !featureEnabled(env.EMAIL_OTP_ENABLED)) return otpDisabled();
-  if (!featureEnabled(env.NEW_ACCOUNT_REGISTRATION_ENABLED)) {
+  if (!publicRegistrationEnabled(env)) {
     return failure("ขณะนี้ยังไม่เปิดรับสมัครบัญชีใหม่", 403, "registration_closed");
   }
   assertEnvironment(env, ["OTP_PEPPER", "RATE_LIMIT_PEPPER", "RESEND_API_KEY", "EMAIL_FROM"]);
@@ -154,6 +155,7 @@ async function startOtp(request, env) {
 async function verifyOtp(request, env) {
   requireSameOrigin(request);
   if (!featureEnabled(env.EMAIL_OTP_ENABLED)) return otpDisabled();
+  if (!publicRegistrationEnabled(env)) return failure("ขณะนี้ยังไม่เปิดรับสมัครบัญชีใหม่", 403, "registration_closed");
   assertEnvironment(env, ["OTP_PEPPER", "RATE_LIMIT_PEPPER"]);
   const body = await readJson(request);
   if (typeof body.challengeId !== "string" || body.challengeId.length > 64 || !/^\d{6}$/u.test(body.code || "")) {
@@ -388,7 +390,7 @@ async function oauthCallback(request, env, provider) {
       flow.link_user_id,
       timestamp,
       {
-        allowRegistration: featureEnabled(env.NEW_ACCOUNT_REGISTRATION_ENABLED),
+        allowRegistration: publicRegistrationEnabled(env),
         allowInvitationRegistration: featureEnabled(env.BETA_INVITATION_REGISTRATION_ENABLED),
         invitationId: flow.invitation_id,
         authorizedCohort: featureEnabled(env.UAT_PRIVATE_COHORT_REQUIRED),
@@ -660,7 +662,8 @@ export async function onRequest({ request, env }) {
         emailOtpEnabled,
         mobileOtpEnabled,
         smsEnabled: mobileOtpEnabled,
-        newAccountRegistrationEnabled: featureEnabled(env.NEW_ACCOUNT_REGISTRATION_ENABLED),
+        newAccountRegistrationEnabled: publicRegistrationEnabled(env),
+        publicAgeScreeningEnabled: admissionScreeningEnabled(env),
         invitationOnlyRegistrationEnabled: featureEnabled(env.BETA_INVITATION_REGISTRATION_ENABLED),
         safety: {
           publicDiscoveryEnabled: false,
@@ -669,6 +672,7 @@ export async function onRequest({ request, env }) {
         },
       });
     }
+    if (request.method === "POST" && path === "/api/auth/admission-screen") return await screenAdmission(request, env);
     if (request.method === "POST" && path === "/api/auth/otp/start") return await startOtp(request, env);
     if (request.method === "POST" && path === "/api/auth/otp/verify") return await verifyOtp(request, env);
     const oauthMatch = path.match(/^\/api\/auth\/oauth\/(google|facebook|line)\/(start|callback)$/u);

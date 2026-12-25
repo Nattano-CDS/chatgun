@@ -141,6 +141,28 @@ async function api(path, data) {
   return body;
 }
 
+// Screening is independent of existing-account sign-in; the date never enters
+// OAuth, query strings, browser storage, analytics, or registration fields.
+const admissionForm = $("admission-form");
+admissionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!authConfig?.publicAgeScreeningEnabled || $("admission-submit").disabled) return;
+  const input = $("admission-dob");
+  if (!input.reportValidity()) return;
+  const dateOfBirth = input.value;
+  input.value = "";
+  $("admission-submit").disabled = true;
+  $("admission-result").textContent = "กำลังตรวจสิทธิ์…";
+  try {
+    const result = await api("/api/auth/admission-screen", { dateOfBirth });
+    $("admission-result").textContent = result.message || "ระบบสมัครสมาชิกยังไม่เปิดให้บริการ";
+  } catch (error) {
+    $("admission-result").textContent = error.message;
+  } finally {
+    $("admission-submit").disabled = false;
+  }
+});
+
 document.querySelectorAll("[data-provider]").forEach((button) => {
   button.addEventListener("click", async () => {
     if (busy) return;
@@ -169,6 +191,7 @@ async function initializeTurnstile() {
     const response = await fetch("/api/auth/config", { credentials: "same-origin" });
     const config = await response.json();
     authConfig = config;
+    $("admission-screen").hidden = !config.publicAgeScreeningEnabled;
     const providers=Array.isArray(config.oauthProviders)?config.oauthProviders:[];
     document.querySelectorAll('[data-provider]').forEach(button=>{button.hidden=!providers.includes(button.dataset.provider);});
     if (config.oauthLoginEnabled === false) {
