@@ -335,7 +335,16 @@ async function loadRatings(append=false) {
   $('#reviews-more').hidden=!result.hasMore;renderRatings();
 }
 const sectionFailures=new Map();
-async function loadModerationCapability(){if(!state.config.moderationToolsEnabled)return;const c=await api('/api/social/moderation/capabilities');$('#moderation-link').hidden=!(c.canReviewReports||c.canReviewMedia);}
+async function loadModerationCapability(){
+  // Standalone Admin is protected by its own Cloudflare Access session. A normal
+  // member must never query that endpoint or see an expected access denial as an app error.
+  if(!state.config.moderationToolsEnabled||state.config.adminAccessStandaloneEnabled){
+    $('#moderation-link').hidden=true;
+    return;
+  }
+  const c=await api('/api/social/moderation/capabilities');
+  $('#moderation-link').hidden=!(c.canReviewReports||c.canReviewMedia);
+}
 const sectionLoaders=()=>[['ค้นหาสมาชิก',loadPeople],['กล่องแชท',loadRelationships],['ความคิดเห็น',loadRatings],['รายชื่อที่บล็อก',loadBlocked],['รูปภาพของคุณ',loadOwnGallery],['โควตารูปภาพ',loadUploadQuotas],['การยืนยันตัวตน',loadVerification],['ผลการดูแลสื่อ',loadMediaSafety],['สิทธิ์เครื่องมือดูแล',loadModerationCapability]];
 async function refreshSections(onlyFailed=false){
   const loaders=sectionLoaders().filter(([name])=>!onlyFailed||sectionFailures.has(name));

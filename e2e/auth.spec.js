@@ -108,6 +108,7 @@ test("post-OAuth acceptance is responsive, starts unchecked, and continues only 
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         accepted: false,
         required: true,
+        minimumAge: 18,
         versions: { adultNotice: "adult-preview-v1", terms: "terms-preview-v1", privacy: "privacy-preview-v1" },
         accountState: "pending_acceptance",
         nextPath: "/acceptance",
@@ -279,4 +280,24 @@ test("already declared adult confirms only policy after OAuth, without repeating
   expect(submitted.confirmedAdult).toBeUndefined();
   expect(submitted.acceptedTerms).toBe(true);
   expect(submitted.acknowledgedPrivacy).toBe(true);
+});
+
+
+test("public adult acceptance never displays an outdated age while loading",async({page})=>{
+  let releaseStatus;
+  const gate=new Promise(resolve=>{releaseStatus=resolve;});
+  await page.route('**/api/auth/acceptance',async r=>{
+    await gate;
+    await r.fulfill({json:{accepted:false,required:true,adultAlreadyDeclared:false,minimumAge:21,versions:{adultNotice:'adult-public-21plus-social-v1',terms:'terms-public-social-v1',privacy:'privacy-public-social-v1'},nextPath:'/acceptance'}});
+  });
+  await page.goto('/acceptance');
+  try {
+    await expect(page.getByRole('heading',{name:'ยืนยันก่อนเริ่มใช้งาน'})).toBeVisible();
+    await expect(page.locator('#adult-confirmation-row')).toBeHidden();
+    await expect(page.locator('#acceptance-submit')).toBeDisabled();
+    await expect(page.getByText(/มีอายุ 18 ปีบริบูรณ์ขึ้นไป/u)).toHaveCount(0);
+  } finally { releaseStatus(); }
+  await expect(page.getByLabel('ข้าพเจ้าขอยืนยันว่ามีอายุ 21 ปีบริบูรณ์ขึ้นไป')).toBeVisible();
+  await expect(page.getByLabel('ข้าพเจ้าขอยืนยันว่ามีอายุ 21 ปีบริบูรณ์ขึ้นไป')).not.toBeChecked();
+  await expect(page.locator('#acceptance-submit')).toBeEnabled();
 });

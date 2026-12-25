@@ -18,7 +18,11 @@ test("signup shows the single 21+ declaration only when public admission is enab
 });
 
 test("acceptance page exposes both unchecked confirmations, policy links, and decline", () => {
-  assert.match(acceptance, /ข้าพเจ้าขอยืนยันว่ามีอายุ 18 ปีบริบูรณ์ขึ้นไป/u);
+  assert.match(acceptance, /id="adult-confirmation-row" hidden/u);
+  assert.match(acceptance, /id="acceptance-submit"[^>]+disabled/u);
+  assert.doesNotMatch(acceptance, /มีอายุ (?:18|21) ปีบริบูรณ์ขึ้นไป/u);
+  assert.match(acceptanceScript, /status\.minimumAge/u);
+  assert.match(acceptanceScript, /\[18, 21\]\.includes\(status\.minimumAge\)/u);
   assert.match(acceptance, /type="checkbox"[^>]+required/u);
   assert.match(acceptance, /href="\/terms\.html"/u);
   assert.match(acceptance, /href="\/privacy\.html"/u);

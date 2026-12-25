@@ -12,7 +12,7 @@ function csrfToken() {
 
 function setBusy(value) {
   busy = value;
-  document.querySelectorAll("button,input").forEach((element) => { element.disabled = value; });
+  document.querySelectorAll("button,input").forEach((element) => { element.disabled = value || (element.id === "acceptance-submit" && !versions); });
 }
 
 function showMessage(text) {
@@ -74,14 +74,20 @@ document.getElementById("decline").addEventListener("click", async () => {
 request("/api/auth/acceptance")
   .then((status) => {
     if (status.accepted || status.nextPath !== "/acceptance") return location.replace(status.nextPath);
+    if (![18, 21].includes(status.minimumAge) || !status.versions?.adultNotice || !status.versions?.terms || !status.versions?.privacy) {
+      throw new Error("ไม่สามารถโหลดข้อกำหนดปัจจุบันได้ กรุณาโหลดหน้าใหม่");
+    }
     versions = status.versions;
     adultAlreadyDeclared = status.adultAlreadyDeclared === true;
-    if (status.minimumAge === 21) document.getElementById("adult-confirmation-copy").textContent = "ข้าพเจ้าขอยืนยันว่ามีอายุ 21 ปีบริบูรณ์ขึ้นไป";
+    document.getElementById("adult-confirmation-copy").textContent = `ข้าพเจ้าขอยืนยันว่ามีอายุ ${status.minimumAge} ปีบริบูรณ์ขึ้นไป`;
     if (adultAlreadyDeclared) {
       document.getElementById("adult-confirmation-row").hidden = true;
       document.getElementById("adult-confirmation").required = false;
       document.getElementById("acceptance-intro").textContent = "คุณยืนยันอายุแล้ว กรุณาอ่านและยอมรับข้อกำหนดและนโยบายความเป็นส่วนตัวก่อนเริ่มใช้งาน";
+    } else {
+      document.getElementById("adult-confirmation-row").hidden = false;
     }
+    document.getElementById("acceptance-submit").disabled = false;
     return null;
   })
   .catch((error) => {
