@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (selector, root = document) => root.querySelector(selector);
-const state = { view: "overview", page: 1, hasMore: false, exceptionalPurpose: "" };
+const state = { view: "overview", page: 1, hasMore: false };
 const labels = {
   general: "ทั่วไป", sensitive: "ละเอียดอ่อน", prohibited: "ต้องห้าม",
   pending: "รอตรวจ", released: "อนุมัติแล้ว", rejected: "ปฏิเสธแล้ว",
@@ -14,17 +14,15 @@ function cookie(name) {
   return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) || "";
 }
 
-function purpose() {
-  if (state.exceptionalPurpose.length >= 10) return state.exceptionalPurpose;
-  const value = prompt("ระบุเหตุผลเฉพาะกรณีสำหรับการเปิดคิวหรือหลักฐาน (อย่างน้อย 10 ตัวอักษร)")?.trim() || "";
-  if (value.length < 10) throw new Error("ต้องระบุเหตุผลเฉพาะกรณีอย่างน้อย 10 ตัวอักษรก่อนเปิดข้อมูลที่จำกัด");
-  state.exceptionalPurpose = value.slice(0, 300);
-  return state.exceptionalPurpose;
+function exceptionalPurpose() {
+  const value = prompt("ระบุเหตุผลในการเปิดหลักฐานข้อความส่วนตัว (อย่างน้อย 10 ตัวอักษร)")?.trim() || "";
+  if (value.length < 10) throw new Error("ต้องระบุเหตุผลเฉพาะกรณีก่อนเปิดหลักฐานข้อความส่วนตัว");
+  return value.slice(0, 300);
 }
 
 async function api(path, options = {}) {
   const method = options.method || "GET";
-  const headers = { accept: "application/json", ...(options.routine ? {} : { "x-moderation-purpose": encodeURIComponent(purpose()) }), ...(options.headers || {}) };
+  const headers = { accept: "application/json", ...(options.headers || {}) };
   let body;
   if (options.body !== undefined) {
     headers["content-type"] = "application/json";
@@ -135,6 +133,7 @@ function renderMedia(items) {
     );
     const view = button("เปิดรูปในพื้นที่ตรวจสอบ", "media-view");
     view.dataset.value = item.media_id;
+    view.dataset.mediaPurpose = item.media_purpose;
     card.append(view, decisionControls(item));
     results.append(card);
   }
@@ -354,17 +353,18 @@ async function load(view = state.view) {
   setStatus("โหลดข้อมูลเรียบร้อยแล้ว");
 }
 
-async function authenticatedImage(path) {
-  const response = await fetch(adminPath(path), { credentials: "same-origin", headers: { "x-moderation-purpose": encodeURIComponent(purpose()) } });
+async function authenticatedImage(path, privateEvidence=false) {
+  const headers = privateEvidence ? { "x-moderation-purpose": encodeURIComponent(exceptionalPurpose()) } : {};
+  const response = await fetch(adminPath(path), { credentials: "same-origin", headers });
   if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(payload.message || payload.error || "ไม่สามารถเปิดรูปภาพได้"); }
   return URL.createObjectURL(await response.blob());
 }
 
-async function showMedia(id) {
+async function showMedia(id, mediaPurpose) {
   const detail = $("#moderation-detail");
   detail.replaceChildren(node("h2", "ตรวจรูปภาพ"), node("p", "กำลังโหลด…"));
   $("#moderation-dialog").showModal();
-  const url = await authenticatedImage(`/api/social/moderation/media/${encodeURIComponent(id)}`);
+  const url = await authenticatedImage(`/api/social/moderation/media/${encodeURIComponent(id)}`, mediaPurpose==='chat');
   const image = node("img"); image.src = url; image.alt = "รูปภาพในพื้นที่ตรวจสอบที่มีการควบคุม"; image.className = "moderation-media";
   detail.replaceChildren(node("h2", "ตรวจรูปภาพ"), image, node("p", "ห้ามบันทึกหรือเผยแพร่หลักฐานนอกกระบวนการดูแล", "moderation-warning"));
   $("#moderation-dialog").addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
@@ -428,13 +428,14 @@ document.addEventListener("click", async (event) => {
       }
       await api('/api/social/moderation/accounts',{method:'POST',body});await load();return;
     }
-    if (action.dataset.action === "media-view") await showMedia(action.dataset.value);
+    if (action.dataset.action === "media-view") await showMedia(action.dataset.value, action.dataset.mediaPurpose);
     if (action.dataset.action === "media") {
       const card = action.closest("[data-media]");
       const category = card.querySelector("select").value;
       if ((category === "prohibited") !== (action.dataset.value === "rejected")) throw new Error("รูปต้องห้ามต้องถูกปฏิเสธ และรูปที่อนุมัติต้องเลือกทั่วไปหรือละเอียดอ่อน");
-      const reason = prompt("บันทึกเหตุผลการตัดสินใจ (จำเป็น)");
-      if (!reason?.trim()) return;
+      const simpleApproval = action.dataset.value==="released" && category==="general" && ['profile','gallery'].includes(card.querySelector('[data-action="media-view"]').dataset.mediaPurpose);
+      const reason = simpleApproval ? undefined : prompt("บันทึกเหตุผลการตัดสินใจ (จำเป็น)");
+      if (!simpleApproval && !reason?.trim()) return;
       if (action.dataset.value === "rejected" && !confirm("ยืนยันการจำกัดการเข้าถึงและนำรูปเข้าสู่คิวลบหรือไม่")) return;
       await api("/api/social/moderation/media", { method: "POST", body: { id: card.dataset.media, status: action.dataset.value, category, reason, revision: Number(card.dataset.revision) } });
       await load();

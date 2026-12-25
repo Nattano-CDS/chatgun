@@ -74,7 +74,7 @@ test('standalone Cloudflare Admin bootstrap uses its own namespace and CSRF with
 });
 
 test('standalone least-privilege role administrator opens role management without report or media access', async ({page}) => {
-  let active=false, overviewCalls=0, rolePurpose='';
+  let active=false, overviewCalls=0, rolePurpose='',promptCount=0;
   await page.route('**/api/social/config',r=>r.fulfill({json:{socialAppEnabled:true,moderationToolsEnabled:true,accountModerationEnabled:false,adminAccessStandaloneEnabled:true}}));
   await page.route('**/api/admin/**',async r=>{
     const url=new URL(r.request().url());
@@ -91,7 +91,7 @@ test('standalone least-privilege role administrator opens role management withou
     }
     return r.fulfill({status:404,json:{message:'Not a local role-admin fixture route'}});
   });
-  page.once('dialog',dialog=>dialog.accept('Review approved administrator role grants'));
+  page.on('dialog',async dialog=>{promptCount+=1;await dialog.dismiss();});
   await page.goto('/app/moderation.html');
   await expect(page.locator('#moderation-status')).toContainText('โหลดข้อมูลเรียบร้อยแล้ว');
   await expect(page.getByRole('button',{name:'สิทธิ์ผู้ดูแล'})).toBeVisible();
@@ -99,12 +99,14 @@ test('standalone least-privilege role administrator opens role management withou
   await expect(page.getByRole('button',{name:'รอตรวจ'})).toBeHidden();
   await expect(page.getByRole('button',{name:'ให้สิทธิ์ที่มีวันหมดอายุ'})).toBeVisible();
   expect(overviewCalls).toBe(0);
-  expect(rolePurpose).toBe('Review approved administrator role grants');
+  expect(rolePurpose).toBe('');
+  expect(promptCount).toBe(0);
 });
 
-test("admin dashboard opens routine overview automatically and requires justification for restricted evidence", async ({ page }, testInfo) => {
-  const decisions = [];
-  page.on("request", (request) => { if (request.url().endsWith("/api/social/moderation/media") && request.method() === "POST") decisions.push(request.postDataJSON()); });
+test("admin opens routine queues and photos without prompts; general approval is one click", async ({ page }, testInfo) => {
+  const decisions = [], routineAccess=[]; let promptCount=0;
+  page.on("request", request=>{if(request.url().includes("/api/social/moderation/") && request.method()==="GET")routineAccess.push(request.headers()); if(request.url().endsWith("/api/social/moderation/media") && request.method()==="POST")decisions.push(request.postDataJSON());});
+  page.on("dialog",async dialog=>{promptCount+=1; if(dialog.message().includes("บันทึกเหตุผลการตัดสินใจ"))await dialog.accept("จัดเป็นเนื้อหาละเอียดอ่อนสำหรับการทดสอบ");else await dialog.dismiss();});
   await page.goto("/app/moderation.html");
   await expect(page).toHaveTitle("ศูนย์ดูแลสื่อ · ChatGun");
   await expect(page.locator("#moderation-stats")).toContainText("รายงานผู้ใช้");
@@ -116,7 +118,6 @@ test("admin dashboard opens routine overview automatically and requires justific
   await expect(page.getByText(/ทุกวัน 19:00–22:00 น. Asia\/Bangkok/)).toBeVisible();
   await expect(page.getByText(/ระบบยังรับรายงานตลอด 24 ชั่วโมง/)).toBeVisible();
   await expect(page.getByText("รายการเข้าใหม่")).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept("ตรวจสอบคิวและหลักฐานสังเคราะห์สำหรับ QA"));
   await page.getByRole("button", { name: "งานด่วน" }).click();
   await expect(page.locator("#moderation-results .moderation-card").first()).toContainText("รายงานสื่อ");
   await expect(page.locator("#moderation-results").getByText("วิกฤต", { exact: true })).toHaveCount(2);
@@ -128,10 +129,18 @@ test("admin dashboard opens routine overview automatically and requires justific
   await page.getByRole("button", { name: "เปิดรูปในพื้นที่ตรวจสอบ" }).click();
   await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
   await page.getByRole("button", { name: "ปิด", exact: true }).click();
-  await page.getByLabel("หมวดหมู่ของ media-1").selectOption("sensitive");
-  page.once("dialog", (dialog) => dialog.accept("จัดเป็นเนื้อหาละเอียดอ่อนสำหรับการทดสอบ"));
+  expect(promptCount).toBe(0);
+  expect(routineAccess.every(h=>h["x-moderation-purpose"]===undefined)).toBe(true);
+  await page.getByLabel("หมวดหมู่ของ media-1").selectOption("general");
   await page.getByRole("button", { name: "อนุมัติ", exact: true }).click();
-  await expect.poll(() => decisions.length).toBe(1);
-  expect(decisions[0]).toEqual({ id: "media-1", status: "released", category: "sensitive", reason: "จัดเป็นเนื้อหาละเอียดอ่อนสำหรับการทดสอบ", revision: 0 });
+  await expect.poll(()=>decisions.length).toBe(1);
+  expect(decisions[0]).toEqual({id:"media-1",status:"released",category:"general",revision:0});
+  expect(promptCount).toBe(0);
+  await expect(page.locator("#moderation-status")).toContainText("โหลดข้อมูลเรียบร้อยแล้ว");
+  await page.getByLabel("หมวดหมู่ของ media-1").selectOption("sensitive");
+  await page.getByRole("button", { name: "อนุมัติ", exact: true }).click();
+  await expect.poll(() => decisions.length).toBe(2);
+  expect(promptCount).toBe(1);
+  expect(decisions[1]).toEqual({ id: "media-1", status: "released", category: "sensitive", reason: "จัดเป็นเนื้อหาละเอียดอ่อนสำหรับการทดสอบ", revision: 0 });
   await page.screenshot({ path: resolve(screenshotDirectory, testInfo.project.name.includes("mobile") ? "moderation-mobile.png" : "moderation-desktop.png"), fullPage: true });
 });

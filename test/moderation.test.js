@@ -241,3 +241,39 @@ test("role administration is separated, recent-authenticated, audited, and revoc
   assert.equal((await staleSession.json()).code, "recent_authentication_required");
   database.close();
 });
+
+test("routine admin queues and profile photos need no typed purpose; audit and exceptional decisions remain guarded", async () => {
+  const db=new TestD1(),media=new TestR2(),admin=await member(db,'routine-admin'),ordinary=await member(db,'routine-owner'),now=unixTime();
+  const env={...environment(db),MEDIA:media,SOCIAL_APP_ENABLED:'true',MODERATION_TOOLS_ENABLED:'true',MEDIA_QUARANTINE_ENABLED:'true'};
+  const call=(path,actor=admin,options={})=>onRequest({env,request:request('/api/social/moderation/'+path,actor,{purpose:'',...options})});
+  try {
+    await db.prepare("INSERT INTO moderation_roles(user_id,role,created_at) VALUES ('routine-admin','safety_admin',?)").bind(now).run();
+    for(const [id,purpose,key] of [['routine-photo','gallery','gallery/routine'],['routine-private','chat','chat/routine']]){
+      await db.prepare("INSERT INTO social_media(id,owner_user_id,object_key,purpose,content_type,byte_size,created_at) VALUES (?,'routine-owner',?,?,'image/png',4,?)").bind(id,key,purpose,now).run();
+      await db.prepare("INSERT INTO media_safety_reviews(media_id,status,source,created_at)VALUES(?,'pending','manual',?)").bind(id,now).run();
+      media.objects.set(key,new Uint8Array([1,2,3,4]));
+    }
+    await db.prepare("INSERT INTO profile_photos(media_id,owner_user_id,created_at)VALUES('routine-photo','routine-owner',?)").bind(now).run();
+    for(const path of ['media','reports','media-reports','appeals','audit'])assert.equal((await call(path)).status,200,path);
+    assert.equal((await call('media',ordinary)).status,403);
+    assert.equal((await call('media/routine-photo',ordinary)).status,403);
+    assert.equal((await call('media/routine-photo')).status,200);
+    assert.equal((await call('media/routine-private')).status,400);
+    assert.equal((await call('messages')).status,400);
+    assert.equal((await call('media/routine-private',admin,{purpose:'Investigate this private evidence case'})).status,200);
+    assert.equal((await call('media',admin,{method:'POST',body:{id:'routine-photo',status:'rejected',category:'prohibited',revision:0}})).status,400);
+    assert.equal((await call('media',admin,{method:'POST',body:{id:'routine-private',status:'released',category:'general',revision:0}})).status,400);
+    const approved=await call('media',admin,{method:'POST',body:{id:'routine-photo',status:'released',category:'general',revision:0}});
+    assert.equal(approved.status,200,await approved.clone().text());
+    assert.equal((await db.prepare("SELECT status FROM media_safety_reviews WHERE media_id='routine-photo'").first()).status,'released');
+    const events=(await db.prepare("SELECT action,media_id,purpose FROM media_safety_audit_events").all()).results;
+    assert.ok(events.some(e=>e.action==='queue_view'&&e.purpose==='routine_admin_media_queue'));
+    assert.ok(events.some(e=>e.action==='object_view'&&e.media_id==='routine-photo'&&e.purpose==='routine_admin_profile_media_view'));
+    assert.ok(events.some(e=>e.action==='decision'&&e.media_id==='routine-photo'&&e.purpose.startsWith('admin_media_review_decision; ')));
+    assert.ok(events.some(e=>e.action==='object_view'&&e.media_id==='routine-private'&&e.purpose==='Investigate this private evidence case'));
+    assert.equal((await db.prepare("SELECT reason FROM media_moderation_decisions WHERE media_id='routine-photo'").first()).reason,'อนุมัติรูปทั่วไปโดยผู้ดูแล');
+    await db.prepare("UPDATE session_auth_evidence SET authenticated_at=? WHERE user_id='routine-admin'").bind(now-1000).run();
+    assert.equal((await call('media')).status,403);
+    assert.equal((await call('media/routine-photo')).status,403);
+  } finally {db.close();}
+});
