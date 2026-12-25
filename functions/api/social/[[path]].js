@@ -1262,6 +1262,10 @@ async function moderationAccess(request, env, roles, options = {}) {
   const session = await moderationSession(request, env);
   let purpose = options.fixedPurpose;
   await enforceAdminAccess(request, env, session);
+  if (!purpose && !request.headers.get("x-moderation-purpose") && options.defaultPurpose) {
+    // Routine admin workflows record a server-owned operation-specific audit purpose.
+    purpose = options.defaultPurpose;
+  }
   if (!purpose) {
     const encodedPurpose = String(request.headers.get("x-moderation-purpose") || "");
     if (encodedPurpose.length > 900) throw new SocialError("purpose_required", "วัตถุประสงค์การเข้าถึงไม่ถูกต้อง");
@@ -1336,7 +1340,7 @@ async function moderationManualRetention(request,env){
 }
 
 async function moderationMemberQueues(request, env) {
-  const {session,purpose}=await moderationAccess(request,env,['safety_admin']);
+  const {session,purpose}=await moderationAccess(request,env,['safety_admin'],{defaultPurpose:'routine_admin_member_queue_access'});
   const url=new URL(request.url),view=url.searchParams.get('view')||'members';
   const page=Math.min(1000,Math.max(1,Math.floor(Number(url.searchParams.get('page'))||1))),limit=20,offset=(page-1)*limit;
   let rows;
@@ -1361,7 +1365,7 @@ const MODERATION_ROLES = new Set(["moderation_admin", "report_reviewer", "identi
 const MAX_ROLE_GRANT_SECONDS = 90 * 24 * 60 * 60;
 
 async function moderationRoleManagement(request, env) {
-  const { session, purpose } = await moderationAccess(request, env, ["moderation_admin"]);
+  const { session, purpose } = await moderationAccess(request, env, ["moderation_admin"],{defaultPurpose:request.method==='GET'?'routine_admin_roles_inspection':'admin_role_decision'});
   const timestamp = unixTime();
   if (request.method === "GET") {
     const grants = await env.DB.prepare(`
@@ -1469,7 +1473,7 @@ async function auditModeration(db, actor, action, subjectType, subjectId, purpos
 }
 
 async function moderationReports(request, env) {
-  const { session, purpose } = await moderationAccess(request, env, ["report_reviewer", "safety_admin"]);
+  const { session, purpose } = await moderationAccess(request, env, ["report_reviewer", "safety_admin"],{defaultPurpose:request.method==='GET'?'routine_admin_user_report_queue':'admin_user_report_decision'});
   if (request.method === "GET") {
     const status = new URL(request.url).searchParams.get("status") || "pending";
     if (!["pending", "reviewed", "escalated", "closed"].includes(status)) throw new SocialError("invalid_status", "สถานะไม่ถูกต้อง");
@@ -1558,7 +1562,7 @@ async function auditMediaSafety(db, actor, action, mediaId, purpose) {
 }
 
 async function moderationMedia(request, env) {
-  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"]);
+  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"],{defaultPurpose:request.method==='GET'?'routine_admin_media_queue':'admin_media_review_decision'});
   if (request.method === "GET") {
     const url = new URL(request.url);
     const requestedStatus = url.searchParams.get("status") || "pending";
@@ -1598,17 +1602,22 @@ async function moderationMedia(request, env) {
   if ((category === "prohibited") !== (status === "rejected")) {
     throw new SocialError("invalid_decision", "รูปต้องห้ามต้องถูกปฏิเสธ และรูปที่อนุมัติต้องไม่ใช่หมวดต้องห้าม");
   }
-  const reason = cleanText(body.reason, 300, { required: true });
-  if (reason.length < 3) throw new SocialError("invalid_reason", "กรุณาระบุเหตุผลอย่างน้อย 3 ตัวอักษร");
+  // Explicit general profile/gallery approvals receive a server-generated decision reason.
+  let reason = cleanText(body.reason, 300);
+  if (reason.length < 3 && !(reason.length===0 && status==="released" && category==="general")) throw new SocialError("invalid_reason", "กรุณาระบุเหตุผลอย่างน้อย 3 ตัวอักษร");
   const expectedRevision = Number(body.revision);
   if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw new SocialError("revision_required", "ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่", 409);
   const timestamp = unixTime();
   const media = await env.DB.prepare(`
-    SELECT media.object_key,media.owner_user_id,media.state,review.status,review.category,review.revision
+    SELECT media.object_key,media.owner_user_id,media.state,media.purpose,review.status,review.category,review.revision
     FROM social_media media JOIN media_safety_reviews review ON review.media_id = media.id
     WHERE media.id = ? AND media.state = 'active' AND media.purpose IN ('profile','gallery','chat')
   `).bind(mediaId).first();
   if (!media) throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
+  if(!reason){
+    if(!['profile','gallery'].includes(media.purpose))throw new SocialError('invalid_reason','กรุณาระบุเหตุผลการตัดสินใจ');
+    reason='อนุมัติรูปทั่วไปโดยผู้ดูแล';
+  }
   if(publicGalleryKey(media.object_key)&&status==='released'&&category!=='general')throw new SocialError('invalid_category','รูปโปรไฟล์สาธารณะอนุมัติได้เฉพาะรูปทั่วไป หรือปฏิเสธรูปที่ไม่อนุญาต');
   if (Number(media.revision) !== expectedRevision) throw new SocialError("decision_conflict", "รายการนี้ถูกแก้ไขแล้ว กรุณาโหลดใหม่", 409);
   if (media.status === "rejected") throw new SocialError("appeal_required", "รูปที่ปฏิเสธแล้วต้องดำเนินการผ่านคำอุทธรณ์", 409);
@@ -1656,14 +1665,15 @@ async function moderationMedia(request, env) {
 }
 
 async function moderationMediaObject(request, env, id) {
-  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"]);
+  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"],{defaultPurpose:'routine_admin_profile_media_view'});
   const mediaId = identifier(id, "ไม่พบรูปภาพ");
   const media = await env.DB.prepare(`
-    SELECT media.object_key,media.content_type FROM social_media media
+    SELECT media.object_key,media.content_type,media.purpose FROM social_media media
     JOIN media_safety_reviews review ON review.media_id=media.id
     WHERE media.id=? AND media.state IN ('active','pending_deletion') AND media.purpose IN ('profile','gallery','chat')
   `).bind(mediaId).first();
   if (!media || !env.MEDIA) throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
+  if(media.purpose==='chat'&&!request.headers.get('x-moderation-purpose'))throw new SocialError('purpose_required','กรุณาระบุเหตุผลเฉพาะกรณีก่อนเปิดหลักฐานข้อความส่วนตัว');
   if(publicGalleryKey(media.object_key))await limited(env,'public_gallery_admin_media_global_day','global',200,86400);
   const object = await env.MEDIA.get(media.object_key);
   if (!object) throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
@@ -1703,7 +1713,7 @@ async function accountAppeals(request,env){
 
 async function moderationAccounts(request,env){
   capability(env,'ACCOUNT_MODERATION_ENABLED');
-  const{session,purpose}=await moderationAccess(request,env,['safety_admin']);
+  const{session,purpose}=await moderationAccess(request,env,['safety_admin'],{defaultPurpose:request.method==='GET'?'routine_admin_account_queue':'admin_account_review_decision'});
   if(request.method==='GET'){
     const view=new URL(request.url).searchParams.get('view')||'restrictions';
     const paging=queuePage(request);
@@ -1876,7 +1886,7 @@ async function reportMedia(request, env) {
 }
 
 async function moderationMediaReports(request, env) {
-  const { session, purpose } = await moderationAccess(request, env, ["report_reviewer", "safety_admin"]);
+  const { session, purpose } = await moderationAccess(request, env, ["report_reviewer", "safety_admin"],{defaultPurpose:request.method==='GET'?'routine_admin_media_report_queue':'admin_media_report_decision'});
   if (request.method === "GET") {
     const status = new URL(request.url).searchParams.get("status") || "pending";
     if (!["pending", "reviewed", "escalated", "closed"].includes(status)) throw new SocialError("invalid_status", "สถานะไม่ถูกต้อง");
@@ -1957,7 +1967,7 @@ async function mediaAppeals(request, env) {
 }
 
 async function moderationAppeals(request, env) {
-  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"]);
+  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"],{defaultPurpose:request.method==='GET'?'routine_admin_media_appeal_queue':'admin_media_appeal_decision'});
   if (request.method === "GET") {
     const status = new URL(request.url).searchParams.get("status") || "pending";
     if (!["pending", "granted", "denied", "withdrawn"].includes(status)) throw new SocialError("invalid_status", "สถานะไม่ถูกต้อง");
@@ -2035,7 +2045,7 @@ async function moderationAppeals(request, env) {
 }
 
 async function moderationAudit(request, env) {
-  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"]);
+  const { session, purpose } = await moderationAccess(request, env, ["safety_admin"],{defaultPurpose:'routine_admin_audit_history'});
   const url = new URL(request.url);
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
   const limit = 50;
@@ -2715,7 +2725,7 @@ export async function onRequest({ request, env }) {
     if(request.method==='GET'&&path==='/api/social/moderation/members')return await moderationMemberQueues(request,env);
     if(path==='/api/social/moderation/manual-retention'&&['GET','POST'].includes(request.method))return await moderationManualRetention(request,env);
     if (path === '/api/social/moderation/eligibility' && ['GET','POST'].includes(request.method)) {
-      return await eligibilityModeration(request, env, await moderationAccess(request, env, ['safety_admin']));
+      return await eligibilityModeration(request, env, await moderationAccess(request, env, ['safety_admin'],{defaultPurpose:request.method==='GET'?'routine_admin_eligibility_queue':'admin_eligibility_decision'}));
     }
     if (path === '/api/social/account-appeals' && ['GET','POST'].includes(request.method)) return await accountAppeals(request,env);
     if (path === '/api/social/moderation/accounts' && ['GET','POST'].includes(request.method)) return await moderationAccounts(request,env);

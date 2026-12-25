@@ -40,12 +40,13 @@ test('held account can request correction, see only own status, withdraw once; h
     assert.equal(db.database.prepare('PRAGMA foreign_key_check').all().length,0);
   }finally{db.close();}
 });
-test('review requires RBAC, recent authentication, purpose and CSRF; cannot grant access or replay a decision',async()=>{
+test('review requires RBAC, recent authentication, audited purpose and CSRF; cannot grant access or replay a decision',async()=>{
   const {db,call}=await setup();try{
     const created=await(await call('held',{action:'request',reason})).json();
     const decision={id:created.id,revision:0,action:'deferred',reason:'Pending approved legal and safeguarding admission model'};
     assert.equal((await call('other',undefined,true)).status,403);
-    assert.equal((await call('admin',undefined,true,{'x-moderation-purpose':''})).status,400);
+    assert.equal((await call('admin',undefined,true,{'x-moderation-purpose':''})).status,200);
+    assert.equal((await db.prepare('SELECT purpose FROM administration_access_events').first()).purpose,'routine_admin_eligibility_queue');
     assert.equal((await call('admin',decision,true,{'x-csrf-token':''})).status,403);
     assert.equal((await call('admin',{...decision,action:'clear'},true)).status,400);
     assert.equal((await call('admin',decision,true)).status,200);
@@ -53,7 +54,7 @@ test('review requires RBAC, recent authentication, purpose and CSRF; cannot gran
     const event=await db.prepare("SELECT purpose,reason FROM eligibility_review_events WHERE action='deferred'").first();
     assert.equal(event.purpose,'Review local eligibility correction request');
     const queue=await(await call('admin',undefined,true)).json();assert.equal(queue.admissionEnabled,false);
-    assert.equal((await db.prepare('SELECT COUNT(*) n FROM administration_access_events').first()).n,1);
+    assert.equal((await db.prepare('SELECT COUNT(*) n FROM administration_access_events').first()).n,2);
     assert.equal((await db.prepare("SELECT state FROM member_age_safety_holds WHERE user_id='held'").first()).state,'held');
     await db.prepare("UPDATE session_auth_evidence SET authenticated_at=? WHERE user_id IN ('admin','held')").bind(unixTime()-601).run();
     assert.equal((await call('admin',undefined,true)).status,403);
@@ -88,16 +89,17 @@ test('closed review evidence is bounded, pending requests survive cleanup, delet
   }finally{db.close();}
 });
 
-test('member/deletion queues require safety role, purpose and fresh auth, expose no secrets and audit reads',async()=>{
+test('member/deletion queues require safety role, audited purpose and fresh auth, expose no secrets and audit reads',async()=>{
   const {db,env,sessions}=await setup();
   const call=(actor,view='members',headers={})=>social({env,request:new Request('https://chatgun.pages.dev/api/social/moderation/members?view='+view,{headers:{cookie:`__Host-cg_session=${sessions[actor].token}`,'x-moderation-purpose':'Inspect local synthetic account administration',...headers}})});
   try{
-    assert.equal((await call('other')).status,403);assert.equal((await call('admin','members',{'x-moderation-purpose':''})).status,400);
+    assert.equal((await call('other')).status,403);assert.equal((await call('admin','members',{'x-moderation-purpose':''})).status,200);
+    assert.equal((await db.prepare('SELECT purpose FROM administration_access_events').first()).purpose,'routine_admin_member_queue_access');
     await db.prepare("INSERT INTO account_deletion_requests(request_id,user_id,confirmation_hash,status,requested_at,expires_at,updated_at)VALUES('request','held','NEVER_RETURN_THIS_SECRET','pending',?,?,?)").bind(unixTime(),unixTime()+600,unixTime()).run();
     for(const view of ['members','deletions']){
       const r=await call('admin',view);assert.equal(r.status,200);const text=await r.text();assert.ok(!/confirmation_hash|NEVER_RETURN|token_hash|email|latitude|age_band/u.test(text));assert.equal(JSON.parse(text).readOnly,true);
     }
-    assert.equal((await db.prepare('SELECT COUNT(*) n FROM administration_access_events').first()).n,2);
+    assert.equal((await db.prepare('SELECT COUNT(*) n FROM administration_access_events').first()).n,3);
     await db.prepare("UPDATE session_auth_evidence SET authenticated_at=? WHERE user_id='admin'").bind(unixTime()-601).run();
     assert.equal((await call('admin')).status,403);
   }finally{db.close();}

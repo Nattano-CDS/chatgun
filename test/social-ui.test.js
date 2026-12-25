@@ -119,7 +119,8 @@ test("moderation UI auto-loads routine overview, justifies restricted evidence, 
   assert.match(moderationHtml, /กำลังโหลดภาพรวม/u);
   assert.match(moderationHtml, /name="robots" content="noindex,nofollow"/u);
   assert.match(moderationScript, /exceptionalPurpose/u);
-  assert.match(moderationScript, /options\.routine \? \{\} : \{ "x-moderation-purpose": encodeURIComponent\(purpose\(\)\) \}/u);
+  assert.match(moderationScript, /privateEvidence \? \{ "x-moderation-purpose": encodeURIComponent\(exceptionalPurpose\(\)\) \} : \{\}/u);
+  assert.doesNotMatch(moderationScript, /ระบุเหตุผลเฉพาะกรณีสำหรับการเปิดคิวหรือหลักฐาน/u);
   assert.match(moderationScript, /load\("overview"\)/u);
   assert.match(moderationScript, /element\.textContent = String\(text\)/u);
   assert.doesNotMatch(moderationScript, /innerHTML|insertAdjacentHTML|document\.write/u);
