@@ -105,7 +105,7 @@ function galleryMediaUrl(id) {
 function publicGalleryMediaUrl(id) { return "/api/social/public-gallery/media/"+encodeURIComponent(id); }
 async function sendPublicGalleryPhoto(blob,key){
   const headers={"content-type":"image/jpeg","x-csrf-token":decodeURIComponent(cookie("__Host-cg_csrf")),"idempotency-key":key,accept:"application/json"};
-  const res=await fetch("/api/social/public-gallery",{method:"POST",credentials:"same-origin",headers,body:blob,signal:AbortSignal.timeout(20000)});
+  const res=await fetch("/api/social/public-gallery",{method:"POST",credentials:"same-origin",headers,body:await blob.arrayBuffer(),signal:AbortSignal.timeout(20000)});
   const payload=await res.json().catch(()=>({}));if(!res.ok)throw new Error(payload.message||payload.error||"อัปโหลดรูปไม่สำเร็จ");
   return payload;
 }

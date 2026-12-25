@@ -556,6 +556,18 @@ test('public profile gallery adds phone photos, shows moderation status, selects
   const {ONE_PIXEL_PNG,ONE_PIXEL_JPEG}=await import('../test/helpers/image.js');
   const requests=[];
   let photos=[];
+  // Inspect the actual fetch body at its browser boundary too. WebKit's
+  // network interception may omit binary POST data even when the request has it.
+  await page.addInitScript(()=>{
+    const original=window.fetch.bind(window);
+    window.fetch=async (input,init)=>{
+      if(String(input)==='/api/social/public-gallery'&&init?.headers?.['content-type']==='image/jpeg'){
+        const body=init.body instanceof ArrayBuffer?new Uint8Array(init.body):new Uint8Array(await init.body.arrayBuffer());
+        window.__galleryUploadEvidence={size:body.byteLength,magic:[...body.slice(0,3)]};
+      }
+      return original(input,init);
+    };
+  });
   const core={...config,publicSocialCore:true,profileGalleryEnabled:true,friendRequestsEnabled:true,ratingsEnabled:false,mediaUploadEnabled:false,moderationToolsEnabled:true,adminAccessStandaloneEnabled:true,onlineStatusEnabled:false};
   await page.route('**/api/social/config',r=>r.fulfill({json:core}));
   await page.route('**/api/social/relationships',r=>r.fulfill({json:{relationships:[]}}));
@@ -564,7 +576,7 @@ test('public profile gallery adds phone photos, shows moderation status, selects
     if(url.pathname.includes('/media/'))return r.fulfill({contentType:'image/jpeg',body:Buffer.from(ONE_PIXEL_JPEG)});
     if(req.method()==='GET')return r.fulfill({json:{photos,limit:12}});
     if(req.headers()['content-type']==='image/jpeg'){
-      expect(req.postDataBuffer().byteLength).toBeLessThanOrEqual(512*1024);
+      const payload=req.postDataBuffer();if(payload){expect(payload.byteLength).toBeLessThanOrEqual(512*1024);expect([...payload.subarray(0,3)]).toEqual([255,216,255]);}
       expect(req.headers()['idempotency-key']).toBeTruthy();
       photos=[{id:'p1',review_status:'pending',selected:false}];return r.fulfill({status:201,json:{id:'p1',reviewStatus:'pending'}});
     }
@@ -579,6 +591,8 @@ test('public profile gallery adds phone photos, shows moderation status, selects
   await page.locator('#cg-profile-files').setInputFiles({name:'phone.png',mimeType:'image/png',buffer:Buffer.from(ONE_PIXEL_PNG)});
   await expect(page.locator('#cg-upload-submit')).toBeEnabled();await expect(page.locator('#cg-upload-previews img')).toHaveCount(1);
   await page.locator('#cg-upload-submit').click();await expect(page.locator('#cg-profile-upload-dialog')).toBeHidden();
+  const sent=await page.evaluate(()=>window.__galleryUploadEvidence);
+  expect(sent?.size).toBeGreaterThan(0);expect(sent.size).toBeLessThanOrEqual(512*1024);expect(sent.magic).toEqual([255,216,255]);
   await expect(page.locator('#cg-profile-gallery')).toContainText('รอผู้ดูแลตรวจสอบ');await expect(page.locator('#cg-profile-gallery img')).toHaveCount(0);
   await page.locator('[data-cg-photo="p1"]').click();await expect(page.locator('[data-cg-photo-action="select"]')).toBeDisabled();
   await page.locator('[data-cg-photo-close]').click();
