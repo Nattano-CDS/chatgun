@@ -202,6 +202,14 @@
     </main>
   </div>
 
+  <dialog id="cg-profile-upload-dialog" class="cg-profile-dialog" aria-labelledby="cg-upload-title">
+    <div class="cg-dialog-head"><h2 id="cg-upload-title">เพิ่มรูปภาพ</h2><button type="button" data-cg-upload-close aria-label="ปิด">×</button></div>
+    <p>เลือกรูปทั่วไปของคุณ (JPG, PNG หรือ WebP) รูปจะรอ Admin ตรวจสอบก่อนแสดงให้สมาชิกคนอื่นเห็น</p>
+    <label class="cg-profile-file-label">เลือกรูปจากอุปกรณ์<input id="cg-profile-files" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <div id="cg-upload-previews" class="cg-profile-grid"></div><p id="cg-upload-status" class="cg-profile-note" role="status"></p>
+    <div class="cg-dialog-actions"><button type="button" class="secondary" data-cg-upload-close>ยกเลิก</button><button type="button" id="cg-upload-submit" class="primary" disabled>ส่งรูปให้ตรวจสอบ</button></div>
+  </dialog>
+  <dialog id="cg-profile-photo-dialog" class="cg-profile-dialog" aria-labelledby="cg-photo-title"><div class="cg-dialog-head"><h2 id="cg-photo-title">รูปภาพ</h2><button type="button" data-cg-photo-close aria-label="ปิด">×</button></div><div id="cg-photo-detail"></div><p id="cg-photo-status" role="status" class="cg-profile-note"></p><div id="cg-photo-controls" class="cg-dialog-actions"></div></dialog>
   <dialog id="discovery-filters" class="filter-dialog" aria-labelledby="filter-title"><button class="dialog-close" aria-label="ปิดตัวกรอง">×</button><h2 id="filter-title">ตัวกรองการค้นหา</h2><div class="filter-host"></div><footer><button class="secondary" data-clear-filters>ล้างตัวกรอง</button><button class="primary" data-apply-filters>แสดงผล</button></footer></dialog>
   <div id="profile-dialog" class="near-components" hidden><div id="profile-dialog-content"></div></div>
   <dialog id="rating-dialog"><button class="dialog-close" aria-label="ปิด">×</button><form id="rating-form"><h2>ให้คะแนน</h2><input type="hidden" name="target"><label>คะแนน<select name="score"><option value="5">5 ดาว</option><option value="4">4 ดาว</option><option value="3">3 ดาว</option><option value="2">2 ดาว</option><option value="1">1 ดาว</option></select></label><label>ความคิดเห็น<textarea name="comment" maxlength="500"></textarea></label><button class="primary">ส่งความคิดเห็น</button></form></dialog>

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { approvedOwnerPilot } from './lib/owner-pilot-release.mjs';
 import { approvedPublicAccount, PUBLIC_ACCOUNT_POLICY_DIR } from './lib/public-account-release.mjs';
 import { approvedPublicSocial, PUBLIC_SOCIAL_POLICY_DIR } from './lib/public-social-release.mjs';
+import { approvedPublicGallery, PUBLIC_GALLERY_POLICY_DIR } from './lib/public-gallery-release.mjs';
 // An explicit public asset boundary: never publish repository/test/session/backup files.
 const output = resolve(process.env.CHATGUN_BUILD_DIR || "dist");
 if (output === resolve(".") || output === "/") throw new Error("Refusing workspace output");
@@ -22,11 +23,11 @@ for (const directory of ["app", "assets"]) cpSync(directory, resolve(output, dir
 // Explicit, static-only public release mode for an exhausted/unavailable Functions API.
 // It never enables a real account, seeds a profile, or invents an API response.
 const releaseMode=process.env.CHATGUN_RELEASE_MODE||'default';
-if(!['default','closed-prelaunch','controlled-beta','public-21plus-account','public-21plus-social-core'].includes(releaseMode))throw Error('Unknown ChatGun release mode');
-const policyRelease=releaseMode==='controlled-beta'?approvedOwnerPilot():releaseMode==='public-21plus-account'?approvedPublicAccount():releaseMode==='public-21plus-social-core'?approvedPublicSocial():null;
-if(releaseMode==='public-21plus-account'||releaseMode==='public-21plus-social-core'){
+if(!['default','closed-prelaunch','controlled-beta','public-21plus-account','public-21plus-social-core','public-21plus-profile-gallery'].includes(releaseMode))throw Error('Unknown ChatGun release mode');
+const policyRelease=releaseMode==='controlled-beta'?approvedOwnerPilot():releaseMode==='public-21plus-account'?approvedPublicAccount():releaseMode==='public-21plus-social-core'?approvedPublicSocial():releaseMode==='public-21plus-profile-gallery'?approvedPublicGallery():null;
+if(['public-21plus-account','public-21plus-social-core','public-21plus-profile-gallery'].includes(releaseMode)){
   for(const page of Object.keys(policyRelease.files)){
-    copyFileSync(resolve(releaseMode==='public-21plus-social-core'?PUBLIC_SOCIAL_POLICY_DIR:PUBLIC_ACCOUNT_POLICY_DIR,'policies',page),resolve(output,page));
+    copyFileSync(resolve(releaseMode==='public-21plus-profile-gallery'?PUBLIC_GALLERY_POLICY_DIR:releaseMode==='public-21plus-social-core'?PUBLIC_SOCIAL_POLICY_DIR:PUBLIC_ACCOUNT_POLICY_DIR,'policies',page),resolve(output,page));
   }
 }
 const staticPrelaunch=releaseMode==='closed-prelaunch';

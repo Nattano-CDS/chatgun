@@ -29,17 +29,37 @@ export const PUBLIC_SOCIAL_VERSIONS = Object.freeze({
   terms: 'terms-public-social-v1',
   privacy: 'privacy-public-social-v1',
 });
+export const PUBLIC_GALLERY_VERSIONS = Object.freeze({
+  adultNotice: PUBLIC_SOCIAL_VERSIONS.adultNotice,
+  terms: 'terms-public-social-gallery-v2',
+  privacy: 'privacy-public-social-gallery-v2',
+});
+const samePublicVersions = (env, v) => env.ADULT_NOTICE_VERSION === v.adultNotice
+  && env.TERMS_VERSION === v.terms && env.PRIVACY_VERSION === v.privacy;
+export function publicGalleryPolicyApproved(env) {
+  return samePublicVersions(env, PUBLIC_GALLERY_VERSIONS) && enabled(env.PUBLIC_21_PLUS_GALLERY_APPROVED);
+}
 export function publicSocialCoreMode(env) {
   return environment(env) === 'production'
-    && env.ADULT_NOTICE_VERSION === PUBLIC_SOCIAL_VERSIONS.adultNotice
-    && env.TERMS_VERSION === PUBLIC_SOCIAL_VERSIONS.terms
-    && env.PRIVACY_VERSION === PUBLIC_SOCIAL_VERSIONS.privacy
+    && (samePublicVersions(env, PUBLIC_SOCIAL_VERSIONS) || publicGalleryPolicyApproved(env))
     && ['PUBLIC_21_PLUS_SOCIAL_APPROVED','PUBLIC_21_PLUS_DECLARATION_ENABLED','ACCEPTANCE_FLOW_ENABLED',
       'SOCIAL_APP_ENABLED','ADULT_ONBOARDING_ENABLED','FRIEND_REQUESTS_ENABLED',
       'MODERATION_TOOLS_ENABLED','ACCOUNT_MODERATION_ENABLED','MANUAL_RETENTION_ENABLED'].every(key=>enabled(env[key]))
     && ['BETA_INVITATION_REGISTRATION_ENABLED','BETA_ENROLLMENT_REQUIRED','UAT_PRIVATE_COHORT_REQUIRED',
       'MEDIA_UPLOAD_ENABLED','RATINGS_ENABLED','IDENTITY_VERIFICATION_ENABLED','SENSITIVE_CONTENT_ENABLED'].every(key=>!enabled(env[key]))
     && !!env.RATE_LIMIT_PEPPER;
+}
+
+// The gallery switch does not enable legacy media in chats, private albums or
+// sensitive content. Closing the gallery leaves the approved text core available.
+export function publicProfileGalleryEnabled(env) {
+  return publicSocialCoreMode(env) && publicGalleryPolicyApproved(env)
+    && enabled(env.PUBLIC_PROFILE_GALLERY_ENABLED) && enabled(env.MEDIA_QUARANTINE_ENABLED)
+    && typeof env.MEDIA?.put === 'function' && typeof env.MEDIA?.get === 'function'
+    && typeof env.MEDIA?.delete === 'function';
+}
+export function publicCoreEligibility(env) {
+  return publicSocialCoreMode(env) && (publicGalleryPolicyApproved(env) ? 'gallery-v2' : true);
 }
 
 // A distinct public account-only release is independent of the signup switch.

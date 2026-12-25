@@ -102,6 +102,13 @@ function escapeHtml(value) {
 function galleryMediaUrl(id) {
   return `/api/social/media/${encodeURIComponent(id)}`;
 }
+function publicGalleryMediaUrl(id) { return "/api/social/public-gallery/media/"+encodeURIComponent(id); }
+async function sendPublicGalleryPhoto(blob,key){
+  const headers={"content-type":"image/jpeg","x-csrf-token":decodeURIComponent(cookie("__Host-cg_csrf")),"idempotency-key":key,accept:"application/json"};
+  const res=await fetch("/api/social/public-gallery",{method:"POST",credentials:"same-origin",headers,body:blob,signal:AbortSignal.timeout(20000)});
+  const payload=await res.json().catch(()=>({}));if(!res.ok)throw new Error(payload.message||payload.error||"อัปโหลดรูปไม่สำเร็จ");
+  return payload;
+}
 function chatMediaUrl(id) {
   return `/api/social/chat/media/${encodeURIComponent(id)}`;
 }
@@ -287,6 +294,10 @@ function galleryCapacity() {
   return state.uploadQuotas.galleryCapacity || { used: 0, limit: 12, remaining: 0 };
 }
 async function loadOwnGallery() {
+  if(state.config.profileGalleryEnabled===true){
+    const result=await api("/api/social/public-gallery");
+    state.myGallery=result.photos||[];publicProfileUi?.render();return;
+  }
   if (!state.config.mediaUploadEnabled) return state.myGallery = [], renderOwnGallery();
   const galleries = await Promise.all(["public", "private"].map((album) => api(`/api/social/gallery?user=${encodeURIComponent(state.account.user.id)}&album=${album}`)));
   state.myGallery = galleries.flatMap((g) => g.photos), renderOwnGallery();
@@ -476,7 +487,7 @@ function profileContext(person, photos = []) {
     config: state.config,
     html: escapeHtml,
     portrait: sourcePortrait,
-    media: galleryMediaUrl,
+    media: state.config.publicSocialCore ? publicGalleryMediaUrl : galleryMediaUrl,
     distance: formatDistance(person.distance, person.distance_label),
     star: starIcon,
     grid: gridIcon,
@@ -642,6 +653,14 @@ async function showPerson(id, { historyMode = "push", photo = null } = {}) {
   photo || (state.privateAlbumOpen = !1), state.selectedPerson = person, state.personPhotos = [], state.album = null, state.albumRequests = [], state.galleryLoadError = !1, state.albumLoading = !0, state.profileRequest = (state.profileRequest || 0) + 1;
   const generation = state.profileRequest;
   photo === "upload" ? (state.personRouteView = "upload", document.body.dataset.personRoute = "upload", $("#profile-dialog-content").innerHTML = '<main class="gallery-experience"><p role="status">กำลังตรวจสอบโควตาและพื้นที่อัลบั้ม…</p></main>', openProfileSurface()) : renderPersonRoute(photo === "gallery" ? "gallery" : "profile");
+  if(state.config.profileGalleryEnabled===true && state.config.publicSocialCore){
+    try{
+      const result=await api("/api/social/public-gallery?user="+encodeURIComponent(id));
+      if(generation!==state.profileRequest)return;
+      state.personPhotos=result.photos||[];
+    }catch(error){if(generation!==state.profileRequest)return;state.personPhotos=[];state.galleryLoadError=true;}
+    state.albumLoading=false;renderPersonRoute("profile");return;
+  }
   if (!state.config.mediaUploadEnabled) {
     state.albumLoading = !1, renderPersonRoute("profile");
     return;
@@ -966,9 +985,10 @@ async function initialize() {
       document.body.dataset.publicSocialCore = "true";
       publicProfileUi = mountPublicProfile({root:$("#profile-tab"),getState:()=>state,
         openFriends:()=>{$("#primary-nav [data-tab=friends]").click();},
-        openUpload:()=>{void showPerson(state.account.user.id,{photo:"upload"}).catch(error=>toast(error.message,true));},
-        openPhoto:id=>{void showPerson(state.account.user.id,{photo:id}).catch(error=>toast(error.message,true));},
-        refresh:()=>$("#refresh").click(),escape:escapeHtml,mediaUrl:galleryMediaUrl});
+        refresh:()=>$("#refresh").click(),escape:escapeHtml,mediaUrl:publicGalleryMediaUrl,
+        sendPhoto:sendPublicGalleryPhoto,managePhoto:(action,id)=>api("/api/social/public-gallery",{method:"POST",body:{action,id}}),
+        reloadGallery:async()=>{await loadOwnGallery();if(!$("#profile-dialog").hidden&&state.selectedPerson?.user_id===currentActor()&&state.personRouteView==="profile"){state.personPhotos=state.myGallery;renderPersonRoute("profile");}},notify:message=>toast(message),
+        reportPhoto:id=>{$("#media-report-form").elements.mediaId.value=id;$("#media-report-dialog").showModal();}});
       document.querySelectorAll('select[name="gender"],#gender-filter,#radius-filter').forEach(el=>{el.closest('label').hidden=true;el.disabled=true;});
       $("#gender-filter").value="ทั้งหมด";
       $("#radius-filter").value="5000";
@@ -1029,7 +1049,7 @@ $("#primary-nav").addEventListener("click", (event) => {
   if (button.dataset.tab === "friends") void loadRelationships().catch(() => {});
   if (button.dataset.tab === "chat") void loadRelationships().catch(() => {});
   if(button.dataset.tab==='reviews')void loadRatings().catch(error=>toast(error.message,true));
-  if(button.dataset.tab==='profile')void loadMediaSafety().catch(error=>toast(error.message,true));
+  if(button.dataset.tab==='profile'){void loadMediaSafety().catch(error=>toast(error.message,true));if(state.config.profileGalleryEnabled)void loadOwnGallery().catch(error=>toast(error.message,true));}
 });
 $("#onboarding-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1162,6 +1182,12 @@ $("#refresh").addEventListener("click", async () => {
 let discoveryFilterTimer;
 [$("#people-search"), $("#radius-filter"), $("#gender-filter"), $("#interest-filter")].forEach((input) => input.addEventListener("input", ()=>{renderPeople();clearTimeout(discoveryFilterTimer);if(state.config?.publicDiscoveryEnabled)discoveryFilterTimer=setTimeout(()=>loadPeople().catch(error=>toast(error.message,true)),350);}));
 document.addEventListener("click", async (event) => {
+  const memberPhoto=event.target.closest("[data-cg-member-photo]");
+  if(memberPhoto&&state.config.profileGalleryEnabled){
+    const p=state.personPhotos?.find(item=>item.id===memberPhoto.dataset.cgMemberPhoto&&item.review_status==='released');
+    if(p)publicProfileUi?.openViewer(p,state.selectedPerson?.user_id===currentActor());
+    return;
+  }
   const memberTab=event.target.closest('[data-cg-member-tab]');
   if(memberTab){
     const profile=memberTab.closest('.cg-member-profile'),photos=memberTab.dataset.cgMemberTab==='photos';

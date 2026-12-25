@@ -78,3 +78,74 @@ test('approved social policy files are hash-pinned and a changed or unapproved r
    assert.throws(()=>approvedPublicSocial(root),/Approved public legal text changed/);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('approved gallery v2 isolates new JPEGs, requires current acceptance, holds for review and supports select/report/delete',async()=>{
+ const {PUBLIC_GALLERY_VERSIONS,publicProfileGalleryEnabled}=await import('../functions/_lib/admission-screen.js');
+ const {ONE_PIXEL_JPEG,ONE_PIXEL_PNG}=await import('./helpers/image.js');
+ const db=new TestD1({throughMigration:'0021_eligibility_review_requests.sql'}),objects=new Map();
+ let puts=0,gets=0;
+ const MEDIA={async put(key,bytes,options){assert.equal(options.storageClass,'Standard');puts++;objects.set(key,bytes)},async get(key){gets++;return objects.has(key)?{body:objects.get(key)}:null},async delete(key){objects.delete(key)}};
+ const env={...envFor(db),TERMS_VERSION:PUBLIC_GALLERY_VERSIONS.terms,PRIVACY_VERSION:PUBLIC_GALLERY_VERSIONS.privacy,PUBLIC_21_PLUS_GALLERY_APPROVED:'true',PUBLIC_PROFILE_GALLERY_ENABLED:'true',MEDIA_QUARANTINE_ENABLED:'true',MEDIA};
+ const gallery='/api/social/public-gallery';
+ const upload=(session,key,body=ONE_PIXEL_JPEG,extra={})=>{
+  const headers={cookie:`__Host-cg_session=${session.token}; __Host-cg_csrf=${session.csrf}`,origin:'https://chatgun.pages.dev','x-csrf-token':session.csrf,'content-type':'image/jpeg','idempotency-key':key,...extra};
+  return onRequest({env,request:new Request('https://chatgun.pages.dev'+gallery,{method:'POST',headers,body})});
+ };
+ try{
+  assert.equal(publicSocialCoreMode(env),true);assert.equal(publicRegistrationEnabled(env),true);assert.equal(publicProfileGalleryEnabled(env),true);
+  assert.equal(publicProfileGalleryEnabled({...env,MEDIA_QUARANTINE_ENABLED:'false'}),false);
+  assert.equal(publicProfileGalleryEnabled({...env,MEDIA:undefined}),false);
+  assert.equal(publicProfileGalleryEnabled({...env,PUBLIC_PROFILE_GALLERY_ENABLED:'false'}),false);
+  assert.equal(publicSocialCoreMode({...env,PUBLIC_21_PLUS_GALLERY_APPROVED:'false'}),false);
+  const a=await seed(db,env,'ga'),b=await seed(db,env,'gb'),old=await seed(db,envFor(db),'old-v1');
+  const cfg=await (await call(env,path('config'))).json();assert.equal(cfg.profileGalleryEnabled,true);assert.equal(cfg.mediaUploadEnabled,false);
+  assert.equal((await call(env,gallery,null)).status,401);assert.equal((await call(env,gallery,old)).status,403);
+  assert.equal((await call(envFor(db),gallery,a)).status,404);
+  for(const closed of ['gallery','chat-assets','albums/access','ratings','verification'])assert.equal((await call(env,path(closed),a)).status,404);
+  assert.equal((await upload(a,'invalid-image-upload-1',ONE_PIXEL_PNG)).status,400);
+  assert.equal((await upload(a,'invalid-image-upload-2',new Uint8Array(512*1024+1))).status,413);
+  assert.equal((await upload(a,'invalid-csrf-upload-1',ONE_PIXEL_JPEG,{'x-csrf-token':'bad'})).status,403);
+  const response=await upload(a,'public-gallery-upload-1');assert.equal(response.status,201,await response.clone().text());
+  const {id}=await response.json();
+  assert.equal(puts,1);
+  const replay=await upload(a,'public-gallery-upload-1');assert.equal(replay.status,200);assert.equal((await replay.json()).id,id);assert.equal(puts,1);
+  assert.equal((await call(env,gallery+'?user=ga',b)).status,404);
+  const own=(await (await call(env,gallery,a)).json()).photos;assert.equal(own.length,1);assert.equal(own[0].review_status,'pending');
+  assert.equal((await call(env,gallery+'/media/'+id,a)).status,404);assert.equal(gets,0);
+  assert.equal((await call(env,gallery,a,{action:'select',id})).status,409);
+  await db.prepare("UPDATE member_profiles SET discovery_visible=1,latitude=13.76,longitude=100.5,accuracy=5000,located_at=? WHERE user_id='ga'").bind(unixTime()).run();
+  assert.equal((await (await call(env,gallery+'?user=ga',b)).json()).photos.length,0);
+  await db.prepare("UPDATE media_safety_reviews SET status='released',category='general' WHERE media_id=?").bind(id).run();
+  assert.equal((await (await call(env,gallery+'?user=ga',b)).json()).photos[0].id,id);
+  const img=await call(env,gallery+'/media/'+id,b);assert.equal(img.status,200);assert.equal(img.headers.get('content-type'),'image/jpeg');assert.match(img.headers.get('cache-control'),/no-store/);
+  assert.equal((await call(env,gallery,a,{action:'select',id})).status,200);
+  assert.equal((await (await call(env,gallery,a)).json()).photos[0].selected,true);
+  assert.equal((await call(env,gallery,b,{action:'delete',id})).status,404);
+  assert.equal((await call(env,path('reports/media'),b,{mediaId:id,reason:'privacy',details:'Test report'})).status,201);
+  // A blocked viewer cannot load metadata or image bytes even if the ID is known.
+  assert.equal((await call(env,path('blocks'),a,{action:'block',target:'gb'})).status,200);
+  assert.equal((await call(env,gallery+'?user=ga',b)).status,404);
+  assert.equal((await call(env,gallery+'/media/'+id,b)).status,404);
+  // Legacy portraits and media never become visible through this gallery.
+  await db.prepare("INSERT INTO social_media(id,owner_user_id,object_key,purpose,content_type,byte_size,created_at) VALUES('legacy','ga','gallery/old','gallery','image/jpeg',1,?)").bind(unixTime()).run();
+  await db.prepare("INSERT INTO profile_photos(media_id,owner_user_id,caption,visibility,created_at) VALUES('legacy','ga','','public',?)").bind(unixTime()).run();
+  await db.prepare("INSERT INTO media_safety_reviews(media_id,status,category,source,created_at) VALUES('legacy','released','general','manual',?)").bind(unixTime()).run();
+  assert.deepEqual((await (await call(env,gallery,a)).json()).photos.map(x=>x.id),[id]);
+  assert.equal((await call(env,gallery+'/media/legacy',a)).status,404);
+  const objectKey=(await db.prepare("SELECT object_key FROM social_media WHERE id=?").bind(id).first()).object_key;
+  assert.equal((await call(env,gallery,a,{action:'delete',id})).status,200);
+  assert.equal((await (await call(env,gallery,a)).json()).photos.length,0);
+  assert.equal((await call(env,gallery+'/media/'+id,a)).status,404);
+  assert.equal((await db.prepare("SELECT selected_photo_id FROM member_profiles WHERE user_id='ga'").first()).selected_photo_id,null);
+  assert.ok(await db.prepare("SELECT object_key FROM media_deletion_queue WHERE object_key=?").bind(objectKey).first());
+  await db.prepare("UPDATE rate_limits SET count=2000 WHERE scope='public_gallery_storage_v1'").run();
+  const exhausted=await upload(a,'public-gallery-upload-2');assert.equal(exhausted.status,429,await exhausted.clone().text());assert.equal(puts,1);
+ }finally{db.close();}
+});
+
+test('approved gallery policy receipt pins the four exact reviewed documents',async()=>{
+ const {approvedPublicGallery}=await import('../scripts/lib/public-gallery-release.mjs');
+ const receipt=approvedPublicGallery();
+ assert.equal(receipt.versions.terms,'terms-public-social-gallery-v2');
+ assert.equal(Object.keys(receipt.files).length,4);
+});

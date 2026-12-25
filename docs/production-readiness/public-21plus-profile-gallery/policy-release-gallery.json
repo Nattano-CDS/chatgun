@@ -1,0 +1,22 @@
+{
+  "scope": "public-21plus-line-google-text-social-general-profile-gallery-only",
+  "ownerApproved": true,
+  "qualifiedReviewConfirmedByOwner": true,
+  "manualMediaReviewAndRetentionConfirmedByOwner": true,
+  "timezone": "Asia/Bangkok",
+  "effectiveDate": "2026-12-25",
+  "confirmationSource": "Owner response on 2026-12-25 to the exact four policy pages at codex/public-profile-gallery-20261225 commit 741220808d0414e225673a27376d4e393d5336c7: ตรวจทานจริงแล้วและอนุมัติพร้อมดูแลด้วยตนเอง",
+  "versions": {
+    "adultNotice": "adult-public-21plus-social-v1",
+    "terms": "terms-public-social-gallery-v2",
+    "privacy": "privacy-public-social-gallery-v2",
+    "beta": "beta-public-21plus-social-gallery-v2",
+    "deletion": "deletion-public-social-gallery-v2"
+  },
+  "files": {
+    "terms.html": "09e6b29aadce7718dceeb80502fee99dbeb5c3fd8523b6fce76b96c1b2a4973f",
+    "data-deletion.html": "e12ebf091cb6eb3515f9cca47c22f035d8f5578eba7d0f6e53dd1fe3171151b2",
+    "beta-notice.html": "7ca30c43e0f0d0e18d2f99f3c63a4f564d751e45bf70967cb22fa027ea97e053",
+    "privacy.html": "0ccda88ae28d594c1811a3b3fcec7cc8458a1ce52e033544bdb3c3abddcf446f"
+  }
+}

@@ -63,3 +63,20 @@ body[data-public-social-core=true][data-active-tab=profile]:not([data-own-galler
 @media(max-width:650px){.cg-profile-shell{border-radius:0;border:0;max-width:none;margin:0}.cg-profile-topbar{padding-inline:14px}.cg-profile-info{padding-inline:16px}.cg-profile-tab-body{padding-inline:12px}.cg-profile-identity{gap:18px}.cg-profile-avatar{flex-basis:76px;width:76px;height:76px}.cg-profile-settings-section{padding:15px}.cg-profile-metrics{gap:6px}}
 .cg-profile-shell .cg-profile-legacy-gallery{display:none!important}
 body[data-public-social-core=true] #profile-tab>.toolbar-actions[hidden],body[data-public-social-core=true] #profile-tab>.subtitle[hidden]{display:none!important}
+.cg-profile-dialog{width:min(92vw,460px);max-width:460px;max-height:90dvh;overflow:auto;border:1px solid #e8e1f0;border-radius:18px;padding:18px;background:white;color:#292137}
+.cg-profile-dialog::backdrop{background:rgba(28,20,45,.52)}
+.cg-profile-dialog .cg-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.cg-profile-dialog .cg-dialog-head h2{font-size:18px;margin:0}
+.cg-profile-dialog .cg-dialog-head button{width:44px;height:44px;min-width:44px;font-size:24px;border:none;border-radius:11px;color:#6943d7;background:#eee8fb}
+.cg-profile-dialog p{font-size:14px;line-height:1.55}
+.cg-profile-file-label{display:grid;gap:9px;margin:15px 0;font-size:14px;font-weight:600;overflow:hidden}
+.cg-profile-file-label input{width:100%;min-width:0;font-size:16px}
+.cg-profile-dialog .cg-dialog-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}
+.cg-profile-dialog .cg-dialog-actions button{min-height:44px;flex:1;min-width:0;font-size:14px;overflow-wrap:anywhere}
+.cg-profile-dialog .cg-profile-note{color:#746c82}
+#cg-upload-previews article{aspect-ratio:1;border-radius:8px;overflow:hidden;background:#f0eafa}
+#cg-upload-previews article img{width:100%;height:100%;object-fit:cover}
+#cg-photo-detail img{width:100%;max-height:54dvh;object-fit:contain;border-radius:10px;background:#f7f3ff}
+#cg-photo-detail .cg-photo-review{min-height:120px;display:grid;place-content:center;text-align:center;padding:16px;color:#746c82;background:#f7f3ff;border-radius:10px}
+.cg-profile-grid .cg-photo-review{width:100%;height:100%;min-height:44px;border:0;background:#eee8fb;cursor:pointer}
+.cg-profile-grid .cg-selected-photo{position:absolute;left:5px;bottom:5px;padding:3px 6px;border-radius:8px;background:white;color:#6943d7;font-size:10px}
