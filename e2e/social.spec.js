@@ -101,6 +101,57 @@ test('approved location publication resumes after refresh and survives transient
   expect(actions).not.toContain('hide');
 });
 
+test('refresh with an existing location lease does not request temporary browser permission again', async ({page})=>{
+  let fresh=true;
+  const actions=[];
+  await page.route('**/api/social/profile',route=>route.fulfill({json:{profile:{user_id:'me',name:'Local test member',discovery_visible:1,located_at:Math.floor(Date.now()/1000)}}}));
+  await page.route('**/api/social/discovery**',route=>{
+    if(route.request().method()==='POST'){actions.push(route.request().postDataJSON().action);return route.fulfill({json:{profile:{discovery_visible:1}}});}
+    return route.fulfill({json:{locationFresh:fresh,people:[]}});
+  });
+  await page.addInitScript(()=>{
+    window.__locationReads=0;
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'prompt',onchange:null})}});
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+      watchPosition(){window.__locationReads++;return 1;},clearWatch(){},getCurrentPosition(){window.__locationReads++;}
+    }});
+  });
+  await page.goto('/app/');
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-resume')).toBeHidden();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+  expect(actions).toEqual([]);
+  fresh=false;
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-resume')).toBeVisible();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+  await page.locator('#location-resume').click();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(1);
+});
+
+test('a granted browser permission does not reactivate a server-disabled location preference',async({page})=>{
+  await page.addInitScript(()=>{
+    window.__locationReads=0;
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+      watchPosition(){window.__locationReads++;return 1;},clearWatch(){},getCurrentPosition(){window.__locationReads++;}
+    }});
+  });
+  await page.goto('/app/');
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+});
+
 test('mobile software keyboard leaves no navigation-sized gap below the chat composer', async ({ page }) => {
   await page.addInitScript(() => {
     const viewport = new EventTarget();
