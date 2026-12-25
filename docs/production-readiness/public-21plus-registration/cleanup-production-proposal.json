@@ -1,16 +1,17 @@
 {
   "scope": "ChatGun Production only, schema 21; no UAT/Preview/PiggyPrice changes",
-  "status": "PREPARED_SINGLE_CRON_DISABLED_NOT_DEPLOYED",
+  "status": "DEPLOYED_CODE_ONLY_DISABLED_UNBOUND",
   "approval": {
     "primaryOperatorConfirmedByOwner": true,
     "backupOperatorConfirmed": false,
     "alertDestinationConfirmed": false,
     "schedulesAndEnableAuthorized": false,
     "automaticExternalNotificationsDeclinedByOwner": true,
-    "monitoringMode": "Owner-managed Cloudflare dashboard logs only; daily review recommended; no external notifications, no assumption of continuous coverage"
+    "monitoringMode": "Owner-managed Cloudflare dashboard logs only; daily review recommended; no external notifications, no assumption of continuous coverage",
+    "productionBindingsAndReadOnlyPreflightAuthorized": false
   },
   "exactFilesSha256": {
-    "wrangler.public-cleanup-production-disabled.jsonc": "95a7dd6f55b760e3dd30b8e539bdfee7d287e4dc0c83a7f4a3968d1352441ad0",
+    "wrangler.public-cleanup-production-disabled.jsonc": "df58af90f304f49dd2cb271493b4ad0c8ac78d9ea36baae3603241ed5dcfd4aa",
     "workers/public-cleanup-production.js": "bb0fda950656819dfe567e13bd3658eedd684210c49a1da7804d99d27f07616f",
     "scripts/bundle-public-cleanup.mjs": "538f8eefc3be8bfac2b6f8d52bfaf6d2d99dcacaf5011c1191e11bc1fabf2633",
     "workers/privacy-cleanup.js": "a67488ff768e4dbfa0cdeeedb19bb29fef25640076ee6a673a920ee037eabb31",
@@ -41,8 +42,8 @@
   "evidence": {
     "localCleanupTestsPassed": 17,
     "localCleanupTestsFailed": 0,
-    "productionWorkersPresentOn2026-12-25": false,
-    "productionMutations": 0,
+    "productionWorkersPresentOn2026-12-25": true,
+    "productionMutations": "Created only chatgun-public-cleanup-production; deployed exact source; configured four flags and disabled public URL; no data mutations, no bindings, no cron, no other services changed",
     "singleCronLocalCleanupTestsPassed": 19,
     "singleCronLocalCleanupTestsFailed": 0,
     "precedingExactCommitCI": "All 5 workflows passed on 9222e9fec2f0feff1aae6d9426b1e97421a10dbb",
@@ -53,7 +54,8 @@
       "exhaustedMedia": 0
     },
     "existingCronTriggers": 4,
-    "freePlanMaxCronTriggers": 5
+    "freePlanMaxCronTriggers": 5,
+    "combinedExactCommitCI": "All 5 workflows passed on 63fdcc21c7a8ba938b8a514bfa45d083ba831de8"
   },
   "dashboardBundleSha256": "03bfe69f24f3c713879ffc7f131dca5fa2cd33477ece542bb75250c7adc2546b",
   "monitoringLogEvents": [
@@ -66,5 +68,26 @@
     "media_cleanup_attention",
     "missing expected successful run",
     "unexpected count or backlog deviation"
-  ]
+  ],
+  "deployedWorker": {
+    "name": "chatgun-public-cleanup-production",
+    "sourceCommit": "63fdcc21c7a8ba938b8a514bfa45d083ba831de8",
+    "deployedBundleSHA256": "03bfe69f24f3c713879ffc7f131dca5fa2cd33477ece542bb75250c7adc2546b",
+    "editorReadbackExact": true,
+    "sourceVersionShort": "4c6bf202",
+    "compatibilityDate": "2026-12-25",
+    "compatibilityNote": "The dashboard created the worker with the current runtime date; aligned disabled Wrangler config to live date, not claiming historical runtime equivalence. Requires real read-only preflight.",
+    "workersDev": false,
+    "previewUrls": false,
+    "bindingsAttached": false,
+    "crons": [],
+    "logsEnabled": true,
+    "logsSamplingPercent": 100,
+    "deletionFlagsEnabled": false,
+    "preflightEnabled": false,
+    "editorDiagnostics": [
+      "Legacy inferred TypeScript type mismatch for nested UAT deletion audit result",
+      "Legacy untyped objectKeys optional parameter; JavaScript syntax and local runtime tests pass. Actual preflight still required."
+    ]
+  }
 }

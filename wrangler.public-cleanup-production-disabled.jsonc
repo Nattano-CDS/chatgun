@@ -2,7 +2,7 @@
   "name": "chatgun-public-cleanup-production",
   "account_id": "23017b53386fb67fc62a52cdd017454c",
   "main": "workers/public-cleanup-production.js",
-  "compatibility_date": "2026-10-15",
+  "compatibility_date": "2026-12-25",
   "workers_dev": false,
   "preview_urls": false,
   "triggers": {"crons": []},
