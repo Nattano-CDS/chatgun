@@ -2,8 +2,8 @@
   "scope": "public-21plus-line-google-account-only",
   "ownerApproved": true,
   "qualifiedReviewConfirmedByOwner": true,
-  "retentionAndIncidentResponseConfirmedByOwner": false,
-  "confirmationSource": "Owner explicitly confirmed review by a knowledgeable legal/data-privacy reviewer and approved these four exact HTML pages in conversation on 2026-12-25 (Asia/Bangkok). This is the owner’s confirmation, not an independent legal certification by tooling.",
+  "retentionAndIncidentResponseConfirmedByOwner": true,
+  "confirmationSource": "On 2026-12-25 (Asia/Bangkok), the owner expressly confirmed qualified review and approved the four exact HTML files, identified themself as responsible operator, declined automated notifications, stated they can perform manual Admin operations, and directed completion after the Stage 1 operational/deployment confirmation. This records the owner’s statements, not independent legal certification or evidence of continuous monitoring.",
   "effectiveDate": "2026-12-25",
   "timezone": "Asia/Bangkok",
   "versions": {
@@ -19,6 +19,20 @@
     "privacy.html": "34795a0a013217f4369be78d6c1394fd5b8d1b7fc664f2190cfc8e517f06715c",
     "data-deletion.html": "3644bf01e5485a6f7e6bf15a981825f4bc09f5b2fa61f4a0d36b1eb397ed4104"
   },
-  "note": "Owner and qualified review confirmed; actual retention, monitored incident response, provider smoke tests and public activation remain pending.",
-  "effectiveCondition": "Not before the approved date; upon publication of the reviewed account-only release after operational readiness."
+  "note": "Manual Admin control deployed and authenticated owner preview verified on 2026-12-25 (31 expired items, 0 queued media; no deletion smoke test). The owner is responsible for the approved daily review and contact/incident procedure without automated notifications. Actual provider sign-in, test-only account deletion and public signup remain unverified and closed pending staged testing.",
+  "effectiveCondition": "Not before the approved date; upon publication of the reviewed account-only release after operational readiness.",
+  "operationalEvidence": {
+    "productionCommit": "45ac654c453c188a8d5dfcb1ca82b3291199be26",
+    "deployment": "cfa4139e-d79b-42e5-bac3-304098fae13a",
+    "manualPreviewAtBangkok": "2026-12-25T13:27:20+07:00",
+    "expiredItemsInPreview": 31,
+    "queuedMediaInPreview": 0,
+    "ownerRoleRenewalUntilBangkok": "2027-03-25T13:26:09+07:00",
+    "realDeletionPerformed": false,
+    "dailyManualReviewOwnerResponsibility": true,
+    "automatedNotificationOrCron": false,
+    "noNewPaidService": true,
+    "realProviderTestsComplete": false,
+    "publicRegistrationOpen": false
+  }
 }

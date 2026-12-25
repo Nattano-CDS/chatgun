@@ -1,7 +1,7 @@
 {
   "apply": false,
   "scope": "public-21plus-account-admission-only",
-  "reviewStatus": "owner-and-qualified-policy-review-confirmed-operations-pending",
+  "reviewStatus": "owner-and-qualified-policy-review-confirmed-manual-owner-preview-verified-provider-e2e-pending",
   "versionIds": {
     "adultNotice": "adult-public-21plus-v1",
     "terms": "terms-public-v1",
@@ -18,9 +18,9 @@
     },
     "genuineProviderSmokeTests": false,
     "profileDataMinimizationVerified": "local schema-21 integration PASS: only display name saved/returned, old values preserved, other account data and legacy endpoints blocked; exact CI + real-production checks pending",
-    "productionRetentionAndIncidentResponseVerified": false,
-    "fullExactCommitCI": false,
-    "manualAdminRetention": "Owner prefers manual; code implemented and local tests passed, real production owner Access and read-only preview pending; no Cron or new binding."
+    "productionRetentionAndIncidentResponseVerified": "Owner confirmed responsibility, manual operation and exact policy; owner-only Production read-only cleanup preview verified. No deletion smoke test or continuous monitoring claimed.",
+    "fullExactCommitCI": "5/5 on deployed manual baseline 45ac654; fresh exact candidate CI required.",
+    "manualAdminRetention": "Live owner Access and bounded read-only preview passed (31 expired, 0 queued media); no real deletion. Prior expired grants renewed for the same owner until 2027-03-25, audit recorded."
   },
   "proposedProductionVariables": {
     "OAUTH_LOGIN_ENABLED": "true",

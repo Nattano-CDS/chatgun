@@ -91,6 +91,7 @@ test('public policy build approval is separate and pinned to exact reviewed docu
   if(receipt.ownerApproved!==true) assert.throws(()=>approvedPublicAccount(),/Public policy owner approval is required/);
   else if(receipt.qualifiedReviewConfirmedByOwner!==true) assert.throws(()=>approvedPublicAccount(),/Qualified policy review confirmation is required/);
   else if(receipt.retentionAndIncidentResponseConfirmedByOwner!==true) assert.throws(()=>approvedPublicAccount(),/Retention and incident response confirmation is required/);
+  else assert.equal(approvedPublicAccount().scope,'public-21plus-line-google-account-only');
   // Independently assert that the checked-in manifest describes the exact source
   // files, including while it remains a draft.
   const {createHash}=await import('node:crypto');

@@ -1,13 +1,13 @@
 {
   "scope": "ChatGun Production only, schema 21; no UAT/Preview/PiggyPrice changes",
-  "status": "IDLE_WORKER_DEPLOYED_UNBOUND_MANUAL_ADMIN_PREFERRED",
+  "status": "MANUAL_ADMIN_DEPLOYED_AND_OWNER_READ_ONLY_PREVIEW_VERIFIED",
   "approval": {
     "primaryOperatorConfirmedByOwner": true,
     "backupOperatorConfirmed": false,
     "alertDestinationConfirmed": false,
     "schedulesAndEnableAuthorized": false,
     "automaticExternalNotificationsDeclinedByOwner": true,
-    "monitoringMode": "Owner-managed Cloudflare dashboard logs only; daily review recommended; no external notifications, no assumption of continuous coverage",
+    "monitoringMode": "Owner-admin manual daily review under approved policy; no external notification or added cron; no claim continuous coverage.",
     "productionBindingsAndReadOnlyPreflightAuthorized": false,
     "ownerPrefersManualAdminWithoutAdditionalCosts": true
   },
@@ -45,7 +45,29 @@
     },
     "existingCronTriggers": 4,
     "freePlanMaxCronTriggers": 5,
-    "combinedExactCommitCI": "All 5 workflows passed on 63fdcc21c7a8ba938b8a514bfa45d083ba831de8"
+    "combinedExactCommitCI": "All 5 workflows passed on 63fdcc21c7a8ba938b8a514bfa45d083ba831de8",
+    "productionManualRelease": {
+      "commit": "45ac654c453c188a8d5dfcb1ca82b3291199be26",
+      "deployment": "cfa4139e-d79b-42e5-bac3-304098fae13a",
+      "fiveExactCiWorkflowsPassed": true,
+      "productionDeployWorkflowRun": 51738460331,
+      "scopedApiTokenRevoked": true,
+      "githubEnvironmentSecretDeleted": true
+    },
+    "ownerAdminRecovery": {
+      "priorActiveAccountCount": 1,
+      "existingExpiredNonRevokedRolesRestored": 3,
+      "auditEventsRecorded": 3,
+      "renewedUntilBangkok": "2027-03-25T13:26:09+07:00",
+      "cloudflareAccessUnchanged": true
+    },
+    "productionOwnerReadOnlyPreview": {
+      "verified": true,
+      "timeBangkok": "2026-12-25T13:27:20+07:00",
+      "privacyPreviewCount": 31,
+      "mediaQueuePreviewCount": 0,
+      "deletionPerformed": false
+    }
   },
   "dashboardBundleSha256": "03bfe69f24f3c713879ffc7f131dca5fa2cd33477ece542bb75250c7adc2546b",
   "monitoringLogEvents": [
@@ -81,13 +103,13 @@
     ]
   },
   "manualAlternative": {
-    "status": "IMPLEMENTED_LOCALLY_NOT_DEPLOYED",
+    "status": "DEPLOYED_OWNER_PREVIEW_VERIFIED_NO_DELETION_TEST",
     "scope": "Existing Production Pages application and existing D1/R2 bindings only; no new binding, migration, cron, external alert or paid service. Current Admin deletion queue is read-only.",
-    "featureFlag": "MANUAL_RETENTION_ENABLED=true only in ChatGun Production after exact CI, owner Access-role verification and controlled deployment; missing or false rejects the route",
+    "featureFlag": "MANUAL_RETENTION_ENABLED=true in ChatGun Production only; exact CI and live owner role verified.",
     "admin": "Owner Cloudflare Access + existing moderation_admin role + recent authentication + CSRF; not a member action",
     "preflight": "Bounded aggregate review uses same SQL predicate as cleanup; 5 minute cutoff; typed DELETE EXPIRED for each batch; only expired records and previously queued media; owner must handle actual deletion confirmations",
     "limit": "50 records per retention category per privacy run; 4 media objects per media run; limit six cleanup requests per hour; no automatic invocation",
-    "monitoring": "Owner reviews Admin Panel 19:00–22:00 Bangkok daily, checks pending/exhausted counts and handles support messages; no claim owner has verified production manual workflow yet. Existing account free allowances still apply.",
+    "monitoring": "Owner is primary manual operator under approved policy; review Admin and contact inbox 19:00–22:00 Bangkok daily; no alerts, cron, guarantee of continuous coverage, or added paid service. Free quotas still apply.",
     "testEvidence": "28 targeted tests local including 5 manual-specific tests. No real data deletion performed.",
     "sourceFilesSha256": {
       "app/moderation.html": "589f77b85f1bc1bcab2749e2ef85863b103abc40c44269a6ef8e977fb33d0c15",

@@ -40,4 +40,9 @@ jobs:
           CHATGUN_RELEASE_MODE: closed-prelaunch
           CHATGUN_CANARY_BUILD: 'true'
       - run: node scripts/test-closed-release.mjs --local
+      - run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: public-21plus-account
+          CF_PAGES_BRANCH: main
+      - run: node scripts/test-public-account-ui.mjs
       # No Cloudflare credentials, remote fixtures, provider calls or deployment steps.
