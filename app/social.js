@@ -1,5 +1,4 @@
 import { mountPublicProfile } from "./public-profile.js";
-import { offerDemoRetirement } from "./retire-demo.js";
 import { createOnlinePresence } from "./online-presence.js";
 import { createMessageDelivery } from "./message-delivery.js";
 import { isNearTimelineBottom, mergeTimelineMessages, timelineMessageKey } from "./chat-timeline.js";
@@ -953,7 +952,6 @@ $("#public-profile-form").addEventListener("submit", async event => {
 });
 
 async function initialize() {
-  offerDemoRetirement($("#retired-demo"));
   // A closed prelaunch is intentionally static: it must remain accessible when
   // the Cloudflare Functions allowance is exhausted. This marker exists only
   // in explicitly generated closed-prelaunch releases, never in normal builds.

@@ -416,6 +416,41 @@ test('source header switches out discovery controls; gallery distinguishes loadi
   await expect(page.locator('.gallery-experience .viewer-hint')).toContainText('ยังไม่มีรูป');
 });
 
+test("legacy browser demo data remains private and never displays a retirement panel", async ({ page }) => {
+  await page.goto("/app/");
+  await expect(page.locator("#app")).toHaveAttribute("aria-busy","false");
+  const legacy={name:"local fictional snapshot",photos:[],messages:[]};
+  await page.evaluate(async snapshot=>{
+    const db=await new Promise((resolve,reject)=>{
+      const req=indexedDB.open("chatgun-demo",1);
+      req.onupgradeneeded=()=>req.result.createObjectStore("state");
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+    });
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction("state","readwrite");
+      tx.objectStore("state").put(snapshot,"chatgun-browser-demo-v1");
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+    });
+    db.close();
+  },legacy);
+  const retiredRequests=[];
+  page.on("request",request=>{if(new URL(request.url()).pathname.endsWith("/retire-demo.js"))retiredRequests.push(request.url());});
+  await page.reload();
+  await expect(page.locator("#app")).toHaveAttribute("aria-busy","false");
+  await expect(page.locator("#retired-demo")).toHaveCount(0);
+  await expect(page.getByText("เลิกใช้ข้อมูลตัวอย่างแล้ว",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"ลบเฉพาะข้อมูลตัวอย่าง"})).toHaveCount(0);
+  await page.locator('#primary-nav button[data-tab="profile"]').click();
+  await expect(page.locator("#retired-demo")).toHaveCount(0);
+  expect(retiredRequests).toEqual([]);
+  const retained=await page.evaluate(async ()=>{
+    const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("chatgun-demo");req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    const snapshot=await new Promise((resolve,reject)=>{const req=db.transaction("state","readonly").objectStore("state").get("chatgun-browser-demo-v1");req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    db.close();return snapshot;
+  });
+  expect(retained).toEqual(legacy);
+});
+
 test("retired demo cannot be re-enabled by a stale configuration flag", async ({ page }) => {
   await page.unroute("**/api/**");
   await page.route("**/api/social/config", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...config, socialAppEnabled: false, demoModeEnabled: true }) }));
