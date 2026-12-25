@@ -131,13 +131,17 @@ test("admin opens routine queues and photos without prompts; general approval is
   await page.getByRole("button", { name: "ปิด", exact: true }).click();
   expect(promptCount).toBe(0);
   expect(routineAccess.every(h=>h["x-moderation-purpose"]===undefined)).toBe(true);
+  const originalCard = await page.locator('[data-media="media-1"]').elementHandle();
   await page.getByLabel("หมวดหมู่ของ media-1").selectOption("general");
   await page.getByRole("button", { name: "อนุมัติ", exact: true }).click();
   await expect.poll(()=>decisions.length).toBe(1);
   expect(decisions[0]).toEqual({id:"media-1",status:"released",category:"general",revision:0});
   expect(promptCount).toBe(0);
+  // The action refreshes by replacing the card. Do not change a stale select before that refresh finishes.
+  await page.waitForFunction(card => !card.isConnected, originalCard);
   await expect(page.locator("#moderation-status")).toContainText("โหลดข้อมูลเรียบร้อยแล้ว");
   await page.getByLabel("หมวดหมู่ของ media-1").selectOption("sensitive");
+  await expect(page.getByLabel("หมวดหมู่ของ media-1")).toHaveValue("sensitive");
   await page.getByRole("button", { name: "อนุมัติ", exact: true }).click();
   await expect.poll(() => decisions.length).toBe(2);
   expect(promptCount).toBe(1);
