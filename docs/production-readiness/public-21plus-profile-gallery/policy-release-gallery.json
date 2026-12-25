@@ -1,0 +1,22 @@
+{
+  "scope": "public-21plus-line-google-text-social-general-profile-gallery-only",
+  "ownerApproved": true,
+  "qualifiedReviewConfirmedByOwner": true,
+  "manualMediaReviewAndRetentionConfirmedByOwner": true,
+  "timezone": "Asia/Bangkok",
+  "effectiveDate": "2026-12-25",
+  "confirmationSource": "Owner response on 2026-12-25 to the exact four policy pages at codex/public-profile-gallery-20261225 commit 741220808d0414e225673a27376d4e393d5336c7: ตรวจทานจริงแล้วและอนุมัติพร้อมดูแลด้วยตนเอง Owner then confirmed the reviewed operator-privacy revision at commit 816afc6768bdc8e74a7d430b308180460b01da2f (ตรวจทานฉบับแก้ไขแล้วจริง และอนุมัติให้ Deploy พร้อม Gallery), with separate explicit instruction to change the public contact email to chatgun.social@gmail.com. Controller identity remains accurate and only appears in the Privacy Policy. No collection/use scope changed.",
+  "versions": {
+    "adultNotice": "adult-public-21plus-social-v1",
+    "terms": "terms-public-social-gallery-v2",
+    "privacy": "privacy-public-social-gallery-v2",
+    "beta": "beta-public-21plus-social-gallery-v2",
+    "deletion": "deletion-public-social-gallery-v2"
+  },
+  "files": {
+    "terms.html": "4dbec4d1c68f4a719d1c8a529550a2a21a49fee04ff3441b9155fa0b8ce0460e",
+    "data-deletion.html": "d667149944fabde1aeae33cfcf8d26c46b4e911b3dec726e2270accf091edd24",
+    "beta-notice.html": "33847931505bce1e3287641739eca51f295161ca5c393f6cafa01e397b739c27",
+    "privacy.html": "8672069ad078d3ea13c3d9c6a68d59272329382d89f109b479f76820f6d16f99"
+  }
+}

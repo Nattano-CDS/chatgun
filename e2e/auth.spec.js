@@ -181,7 +181,7 @@ test('age-held account has understandable Thai rights controls and usable deleti
   await page.goto('/account.html?access=age-review');
   await expect(page.locator('#age-safety-notice')).toBeVisible();
   await expect(page.locator('#age-safety-notice')).toContainText('อย่าส่งวันเกิดเต็ม');
-  await expect(page.locator('#age-safety-notice a[href="mailto:natttano@outlook.com"]')).toBeVisible();
+  await expect(page.locator('#age-safety-notice a[href="mailto:chatgun.social@gmail.com"]')).toBeVisible();
   await expect(page.locator('#open-social')).toBeHidden(); await expect(page.locator('#linking')).toBeHidden();
   await expect(page.locator('.auth-navigation')).toBeHidden();
   await expect(page.locator('#session-management')).toBeVisible(); await expect(page.locator('#logout')).toBeVisible();

@@ -1,11 +1,11 @@
-import { offerDemoRetirement } from "./retire-demo.js";
+import { mountPublicProfile } from "./public-profile.js";
 import { createOnlinePresence } from "./online-presence.js";
 import { createMessageDelivery } from "./message-delivery.js";
 import { isNearTimelineBottom, mergeTimelineMessages, timelineMessageKey } from "./chat-timeline.js";
 import { shouldRepublishLocation, shouldRevokeLocationPublication } from "./location-publication.js";
 import { chatViewportHeight, isLikelyChatKeyboardOpen } from "./chat-viewport.js";
 const deliverMessage=createMessageDelivery((path,options)=>api(path,options));
-let onlinePresence;
+let onlinePresence, publicProfileUi;
 const onlineSlot=(person,id)=>window.ChatgunNearComponents.online(person,id,escapeHtml);
 async function startOnlinePresence() {
   onlinePresence = createOnlinePresence({ request: (path,options={})=>api(path,{signal:AbortSignal.timeout(8000),...options}), targets: () => [...document.querySelectorAll("[data-online-user]")].filter((e) => e.parentElement.getClientRects().length).map((e) => e.dataset.onlineUser), apply: (statuses) => {
@@ -100,6 +100,13 @@ function escapeHtml(value) {
 }
 function galleryMediaUrl(id) {
   return `/api/social/media/${encodeURIComponent(id)}`;
+}
+function publicGalleryMediaUrl(id) { return "/api/social/public-gallery/media/"+encodeURIComponent(id); }
+async function sendPublicGalleryPhoto(blob,key){
+  const headers={"content-type":"image/jpeg","x-csrf-token":decodeURIComponent(cookie("__Host-cg_csrf")),"idempotency-key":key,accept:"application/json"};
+  const res=await fetch("/api/social/public-gallery",{method:"POST",credentials:"same-origin",headers,body:await blob.arrayBuffer(),signal:AbortSignal.timeout(20000)});
+  const payload=await res.json().catch(()=>({}));if(!res.ok)throw new Error(payload.message||payload.error||"อัปโหลดรูปไม่สำเร็จ");
+  return payload;
 }
 function chatMediaUrl(id) {
   return `/api/social/chat/media/${encodeURIComponent(id)}`;
@@ -209,7 +216,7 @@ function renderPeople() {
   $("#people-count").textContent = people.length;
   const pages = Math.max(1, Math.ceil(people.length / 16));
   state.discoveryPage = Math.min(state.discoveryPage, pages);
-  const visible = people.slice((state.discoveryPage - 1) * 16, state.discoveryPage * 16), columns = innerWidth >= 1400 ? 4 : innerWidth <= 1100 ? 2 : 3, ad = state.config?.publicSocialCore ? "" : '<div class="discovery-ad" aria-label="พื้นที่โฆษณา"><span>โฆษณา</span><small>พื้นที่โฆษณา · ยังไม่ได้เชื่อมผู้ให้บริการโฆษณา</small></div>', self = state.profile && state.profile.user_id === state.account?.user?.id ? state.profile : null, cards = [...self ? [self] : [], ...visible], empty = `<div class="empty"><h2>${state.locationFresh ? "ยังไม่พบคนที่ตรงกับการค้นหา" : "เปิดตำแหน่งเพื่อค้นหาเพื่อน"}</h2><p>${state.config?.publicSocialCore ? "ChatGun ใช้ตำแหน่งโดยประมาณ แสดงเฉพาะสมาชิกที่เปิดการค้นหา และไม่เปิดเผยพิกัดจริง" : "ChatGun ไม่แสดงพิกัดจริง และรับเฉพาะตำแหน่งที่มีความแม่นยำไม่เกิน 50 เมตร"}</p><button class="primary" data-clear-filters>ล้างตัวกรอง</button></div>`;
+  const visible = people.slice((state.discoveryPage - 1) * 16, state.discoveryPage * 16), columns = innerWidth >= 1400 ? 4 : innerWidth <= 1100 ? 2 : 3, ad = state.config?.publicSocialCore ? "" : '<div class="discovery-ad" aria-label="พื้นที่โฆษณา"><span>โฆษณา</span><small>พื้นที่โฆษณา · ยังไม่ได้เชื่อมผู้ให้บริการโฆษณา</small></div>', self = state.profile && state.profile.user_id === state.account?.user?.id ? state.profile : null, cards = [...self ? [self] : [], ...visible], empty = `<div class="empty"><h2>${state.locationFresh ? "ยังไม่พบคนที่ตรงกับการค้นหา" : state.locationPublicationEnabled&&state.locationWatch!==null ? "กำลังอัปเดตตำแหน่ง" : state.locationPublicationEnabled ? "อัปเดตตำแหน่งเพื่อค้นหาเพื่อน" : "เปิดตำแหน่งเพื่อค้นหาเพื่อน"}</h2><p>${state.config?.publicSocialCore ? "ChatGun ใช้ตำแหน่งโดยประมาณ แสดงเฉพาะสมาชิกที่เปิดการค้นหา และไม่เปิดเผยพิกัดจริง" : "ChatGun ไม่แสดงพิกัดจริง และรับเฉพาะตำแหน่งที่มีความแม่นยำไม่เกิน 50 เมตร"}</p><button class="primary" data-clear-filters>ล้างตัวกรอง</button></div>`;
   $("#people-grid").innerHTML = cards.map((person, i) => `${i === columns * 2 ? ad : ""}${personCard(person)}`).join("") + (visible.length ? ad : empty), $("#people-count").title = "จำนวนสมาชิกอื่นที่ตรงตัวกรอง ไม่รวมทางลัดโปรไฟล์ของคุณ", $("#people-count").setAttribute("aria-label", `สมาชิกอื่น ${people.length} คน ไม่รวมโปรไฟล์ของคุณ`), $("#discovery-pagination").hidden = !people.length, $("#discovery-pagination").innerHTML = `<button class="secondary" data-discovery-page="${state.discoveryPage - 1}" ${state.discoveryPage === 1 ? "disabled" : ""}>ก่อนหน้า</button><span aria-live="polite">หน้า ${state.discoveryPage} / ${pages}</span><button class="secondary" data-discovery-page="${state.discoveryPage + 1}" ${state.discoveryPage === pages ? "disabled" : ""}>ถัดไป</button>`;
 }
 function renderRelationships() {
@@ -222,7 +229,7 @@ function renderRelationships() {
   const unread = visibleConversations.filter((p) => !p.muted).reduce((n, p) => n + Number(p.unread_count || 0), 0);
   const requestIncrease = incoming.length > state.lastRequests;
   (unread > state.lastUnread || requestIncrease) && (state.activeTab !== "chat" || document.visibilityState !== "visible") && "Notification" in window && Notification.permission === "granted" && localStorage.getItem("chatgun-notifications") === "enabled" && new Notification("ChatGun", { body: "มีข้อความหรือคำขอใหม่", icon: "/favicon.svg" });
-  state.lastUnread = unread, state.lastRequests = incoming.length;
+  state.lastUnread = unread, state.lastRequests = incoming.length; publicProfileUi?.render();
   $("#message-badge").hidden = !unread, $("#message-badge").textContent = String(unread);
   if (state.config.friendRequestsEnabled) {
     $("#request-badge").hidden = !incoming.length, $("#request-badge").textContent = String(incoming.length);
@@ -249,12 +256,14 @@ function fillProfile() {
   if (!state.profile) return;
   const form = $("#profile-form"), avatar = $("#profile-avatar");
   avatar.textContent = String(state.profile.name || "N").slice(0, 1), avatar.style.background = ["#dcf5c3", "#e0e9ff", "#ffe1ca", "#f1ddff"][(state.profile.name?.charCodeAt(0) || 0) % 4], form.elements.name.value = state.profile.name || "", form.elements.gender.value = state.profile.gender || "ไม่ระบุ", form.elements.bio.value = state.profile.bio || "", form.elements.interests.value = state.profile.interests || "", $("#direct-contact-toggle").checked = state.profile.direct_messages_enabled !== 0, $("#profile-verification").disabled = !state.config.identityVerificationEnabled || !1, $("#manage-gallery").hidden = !state.config.mediaUploadEnabled, $("#view-own-profile").hidden = !state.config.mediaUploadEnabled && !state.config.publicSocialCore, renderPeople();
+  publicProfileUi?.render();
 }
 function renderBlocked() {
   $("#blocked-list").innerHTML = "<h2>ผู้ใช้ที่คุณบล็อก</h2>" + (state.blocked.length ? state.blocked.map((person) => `<div><span>${escapeHtml(person.name)}</span><button type="button" class="secondary small" data-action="unblock" data-user="${escapeHtml(person.user_id)}">เลิกบล็อก</button></div>`).join("") : "<p>ยังไม่มีผู้ใช้ที่บล็อก</p>");
 }
 function renderOwnGallery() {
   $("#manage-owner").textContent = state.profile?.name || "", $("#manage-cover").innerHTML = sourcePortrait(state.profile || {}), $("#gallery-count").textContent = `${state.myGallery.length} / 12`, $("#gallery-upload").hidden = !state.config.mediaUploadEnabled, $("#gallery-disabled").hidden = state.config.mediaUploadEnabled, renderUploadQuotas(), $("#my-gallery").innerHTML = state.myGallery.length ? state.myGallery.map((photo) => `<article>${["pending", "rejected"].includes(photo.review_status) ? `<div class="pending-media-placeholder">${imagesIcon}<small>${photo.review_status === "rejected" ? "ไม่ผ่านการตรวจ" : "รอผู้ดูแลตรวจสอบ"}</small></div>` : `<img src="${escapeHtml(galleryMediaUrl(photo.id))}" alt="${escapeHtml(photo.caption || "รูป Gallery")}" loading="lazy">`}${photo.selected ? '<span class="cover-label">✓ โปรไฟล์</span>' : ""}<div><button data-gallery-action="select" data-photo="${escapeHtml(photo.id)}" ${photo.selected || ["pending", "rejected"].includes(photo.review_status) ? "disabled" : ""}>ใช้เป็นโปรไฟล์</button><button data-gallery-action="delete" data-photo="${escapeHtml(photo.id)}" aria-label="ลบรูปนี้">${ChatgunNearComponents.icon("trash", 16)}</button></div></article>`).join("") : `<div class="upload-empty">${imagesIcon}<p>เพิ่มรูปแรกของคุณได้เลย</p></div>`;
+  publicProfileUi?.render();
 }
 function renderUploadQuotas() {
   const gallery = state.uploadQuotas?.gallery, chat = state.uploadQuotas?.chat, reset = "รีเซ็ต 00:00 น. เวลาไทย";
@@ -284,6 +293,10 @@ function galleryCapacity() {
   return state.uploadQuotas.galleryCapacity || { used: 0, limit: 12, remaining: 0 };
 }
 async function loadOwnGallery() {
+  if(state.config.profileGalleryEnabled===true){
+    const result=await api("/api/social/public-gallery");
+    state.myGallery=result.photos||[];publicProfileUi?.render();return;
+  }
   if (!state.config.mediaUploadEnabled) return state.myGallery = [], renderOwnGallery();
   const galleries = await Promise.all(["public", "private"].map((album) => api(`/api/social/gallery?user=${encodeURIComponent(state.account.user.id)}&album=${album}`)));
   state.myGallery = galleries.flatMap((g) => g.photos), renderOwnGallery();
@@ -316,6 +329,7 @@ async function loadPeople(append=false) {
   if (!state.config.publicDiscoveryEnabled) {
     state.people = [];
     $("#location-toggle").disabled = true;
+    syncLocationControls();
     renderPeople();
     $("#people-grid .empty").innerHTML = '<h2>ระยะทดสอบโปรไฟล์ของคุณ</h2><p>การค้นหาสมาชิกและการเผยแพร่ตำแหน่งยังไม่เปิดใช้งาน</p>';
     return;
@@ -325,7 +339,7 @@ async function loadPeople(append=false) {
   const generation=state.discoveryGeneration=(state.discoveryGeneration||0)+1,result = await api('/api/social/discovery?'+query);
   if(generation!==state.discoveryGeneration)return;
   state.discoveryCursor=result.nextCursor;$('#discovery-more').hidden=!result.hasMore;
-  state.people = append?[...new Map([...state.people,...result.people].map(p=>[p.user_id,p])).values()]:result.people, state.locationFresh = result.locationFresh, $("#location-banner").classList.toggle("active", state.locationPublicationEnabled), $("#location-toggle").textContent = state.locationPublicationEnabled ? "ปิดตำแหน่ง" : "เปิดตำแหน่ง", renderPeople();
+  state.people = append?[...new Map([...state.people,...result.people].map(p=>[p.user_id,p])).values()]:result.people, state.locationFresh = result.locationFresh, syncLocationControls(), renderPeople();
 }
 $('#discovery-more').addEventListener('click',async(event)=>{setBusy(event.currentTarget,true);try{await loadPeople(true);}catch(error){toast(error.message,true);}finally{setBusy(event.currentTarget,false);}});
 async function loadRatings(append=false) {
@@ -362,47 +376,88 @@ function locationPayload(coords) {
   if(state.config?.publicSocialCore) return {action:"location",latitude:Math.round(coords.latitude*50)/50,longitude:Math.round(coords.longitude*50)/50,accuracy:coords.accuracy};
   return {action:"location",latitude:coords.latitude,longitude:coords.longitude,accuracy:coords.accuracy};
 }
-async function updateLocation({ resume = !1 } = {}) {
+function syncLocationControls() {
+  const enabled=state.locationPublicationEnabled, fresh=state.locationFresh;
+  // Wait for the member's acknowledged preference; an optimistic opt-in is not
+  // enough to hide the first-time permission controls. Once saved, keep the
+  // banner out of Discovery, even while a temporary location lease is stale.
+  const acknowledged=enabled&&Number(state.profile?.discovery_visible)===1;
+  $("#location-banner").hidden=!state.profile||acknowledged;
+  $("#location-banner").classList.toggle("active", enabled);
+  $("#location-toggle").textContent=enabled?"ปิดตำแหน่ง":"เปิดตำแหน่ง";
+  // If a temporary browser permission expired, do not trigger another system
+  // prompt on reload. Keep the prior short-lived server lease until it expires;
+  // then offer an explicit, user-initiated update while preserving the off switch.
+  $("#location-resume").hidden=!(acknowledged&&!fresh&&state.locationWatch===null&&state.config?.publicDiscoveryEnabled);
+}
+async function updateLocation({ resume = !1, userInitiated = !resume } = {}) {
   const button = $("#location-toggle");
   if (state.locationPublicationEnabled && !resume) {
     setBusy(button, !0);
     try {
-      await api("/api/social/discovery", { method: "POST", body: { action: "hide" } }), state.locationWatch !== null && navigator.geolocation.clearWatch(state.locationWatch), state.locationWatch = null, state.locationPublicationEnabled = !1, state.people = [], state.locationFresh = !1, renderPeople(), button.textContent = "เปิดตำแหน่ง", $("#location-banner").classList.remove("active");
+      await api("/api/social/discovery", { method: "POST", body: { action: "hide" } });
+      if(state.profile)state.profile.discovery_visible=0;
+      state.locationWatch !== null && navigator.geolocation?.clearWatch(state.locationWatch);
+      state.locationWatch = null; state.locationPublicationEnabled = !1; state.people = []; state.locationFresh = !1; state.lastLocationPost=0;
+      syncLocationControls();renderPeople();
     } catch (error) {
       toast(error.message, !0);
     } finally {
-      button.disabled = !1, delete button.dataset.label;
+      button.disabled = !1;delete button.dataset.label;
     }
     return;
   }
   if (!navigator.geolocation) return toast("อุปกรณ์นี้ไม่รองรับตำแหน่ง", !0);
+  if(state.locationWatch!==null)return;
+  const previouslyEnabled=state.locationPublicationEnabled;
   state.locationPublicationEnabled = !0;
-  setBusy(button, !0, "กำลังหาตำแหน่ง…");
+  // A granted-permission refresh is silent; don't replace the existing
+  // visible on/off label with an apparent new authorization request.
+  if(!userInitiated)button.disabled=true;
+  else setBusy(button, !0, "กำลังหาตำแหน่ง…");
+  $("#location-resume").hidden=true;
+  let announce=userInitiated, confirmed=previouslyEnabled;
   const publish = async ({ coords }) => {
-    if (!(document.visibilityState !== "visible" || Date.now() - state.lastLocationPost < 55e3)) {
-      state.lastLocationPost = Date.now();
-      try {
-        await api("/api/social/discovery", { method: "POST", body: locationPayload(coords) }), state.locationFresh = !0, await loadPeople(), toast("เปิดการค้นหาคนใกล้คุณแล้ว");
-      } catch (error) {
-        state.lastLocationPost = 0, toast(error.message, !0);
-      } finally {
-        button.disabled = !1, delete button.dataset.label;
-      }
+    if(document.visibilityState !== "visible" || Date.now() - state.lastLocationPost < 55e3) {
+      if(resume){button.disabled=false;syncLocationControls();}
+      return;
+    }
+    if(!state.locationPublicationEnabled)return;
+    state.lastLocationPost = Date.now();
+    try {
+      const result=await api("/api/social/discovery", { method: "POST", body: locationPayload(coords) });
+      confirmed=true;
+      if(state.profile)state.profile.discovery_visible=result.profile?.discovery_visible??1;
+      state.locationFresh = !0;syncLocationControls();await loadPeople();
+      if(announce){toast("เปิดการค้นหาคนใกล้คุณแล้ว");announce=false;}
+    } catch (error) {
+      state.lastLocationPost = 0;
+      // A new opt-in is not shown as saved until the server acknowledges it.
+      if(!confirmed){navigator.geolocation.clearWatch(state.locationWatch);state.locationWatch=null;state.locationPublicationEnabled=false;state.locationFresh=false;}
+      syncLocationControls();toast(error.message, !0);
+    } finally {
+      button.disabled = !1; delete button.dataset.label;
     }
   }, failed = async (error) => {
-    shouldRevokeLocationPublication(error) && await revokeLocationPublication(), state.lastLocationPost = 0, button.disabled = !1, button.textContent = state.locationPublicationEnabled ? "ปิดตำแหน่ง" : "เปิดตำแหน่ง", delete button.dataset.label, toast(error.code === 1 ? "กรุณาอนุญาตตำแหน่งเพื่อค้นหาคนใกล้คุณ" : "ยังอ่านตำแหน่งไม่ได้ ระบบจะลองใหม่โดยไม่ปิดตำแหน่ง", !0);
+    if(shouldRevokeLocationPublication(error))await revokeLocationPublication();
+    else if(!confirmed){navigator.geolocation.clearWatch(state.locationWatch);state.locationWatch=null;state.locationPublicationEnabled=false;}
+    state.lastLocationPost = 0;button.disabled = !1;delete button.dataset.label;syncLocationControls();
+    if(userInitiated||error.code===1)toast(error.code === 1 ? "กรุณาอนุญาตตำแหน่งเพื่อค้นหาคนใกล้คุณ" : "ยังอ่านตำแหน่งไม่ได้ กรุณาลองอีกครั้ง", !0);
   };
   state.locationWatch = navigator.geolocation.watchPosition(publish, failed, { enableHighAccuracy: !state.config?.publicSocialCore, timeout: 12e3, maximumAge: 3e4 });
 }
 async function revokeLocationPublication({ notifyServer = !0 } = {}) {
   const wasPublished = state.locationPublicationEnabled || state.locationFresh;
   state.locationWatch !== null && navigator.geolocation && navigator.geolocation.clearWatch(state.locationWatch);
-  state.locationWatch = null, state.locationPublicationEnabled = !1, state.lastLocationPost = 0;
+  state.locationWatch = null; state.locationPublicationEnabled = !1; state.lastLocationPost = 0;
   notifyServer && wasPublished && state.config?.socialAppEnabled && state.profile && await api("/api/social/discovery", { method: "POST", body: { action: "hide" } }).catch(() => {});
-  state.locationFresh = !1, state.people = [], $("#location-banner")?.classList.remove("active"), $("#location-toggle") && ($("#location-toggle").textContent = "เปิดตำแหน่ง");
+  if(state.profile)state.profile.discovery_visible=0;
+  state.locationFresh = !1; state.people = [];syncLocationControls();
   if ($("#people-grid")) state.config?.publicDiscoveryEnabled ? renderPeople() : await loadPeople();
 }
 async function refreshPublishedLocation() {
+  // Periodic reads must never produce a second browser authorization prompt.
+  if(state.locationPermission?.state!=="granted")return !1;
   if (!shouldRepublishLocation({
     watching: state.locationWatch !== null,
     pending: state.locationRefreshPending,
@@ -418,8 +473,9 @@ async function refreshPublishedLocation() {
       ({ coords: current }) => resolve(current), reject,
       { enableHighAccuracy: !state.config?.publicSocialCore, timeout: 12e3, maximumAge: 3e4 },
     ));
+    if(!state.locationPublicationEnabled||state.locationWatch===null||state.locationPermission?.state!=="granted")return !1;
     await api("/api/social/discovery", { method: "POST", body: locationPayload(coords) });
-    state.locationFresh = !0;
+    state.locationFresh = !0;syncLocationControls();
     return !0;
   } catch (error) {
     state.lastLocationPost = 0;
@@ -430,7 +486,7 @@ async function refreshPublishedLocation() {
   }
 }
 function resumeLocationPublication() {
-  if (!state.locationPublicationEnabled || state.locationWatch !== null || !navigator.geolocation || state.locationPermission?.state === "denied") return !1;
+  if (!state.locationPublicationEnabled || state.locationWatch !== null || !navigator.geolocation || state.locationPermission?.state !== "granted") {syncLocationControls();return !1;}
   void updateLocation({ resume: !0 });
   return !0;
 }
@@ -438,8 +494,14 @@ async function monitorLocationPermission() {
   if (!(!navigator.permissions?.query || !navigator.geolocation))
     try {
       const permission = await navigator.permissions.query({ name: "geolocation" });
-      state.locationPermission = permission, permission.state === "denied" && await revokeLocationPublication(), permission.onchange = () => {
-        permission.state === "denied" && revokeLocationPublication().then(() => toast("สิทธิ์ตำแหน่งถูกปิด จึงซ่อนคุณจากการค้นหาแล้ว", !0));
+      state.locationPermission = permission;
+      if(permission.state==="denied")await revokeLocationPublication();
+      let previous=permission.state;
+      permission.onchange = () => {
+        const next=permission.state;
+        if(next==="denied"||(previous==="granted"&&next==="prompt"))revokeLocationPublication().then(() => toast("สิทธิ์ตำแหน่งถูกปิด จึงซ่อนคุณจากการค้นหาแล้ว", !0));
+        else if(next==="granted")resumeLocationPublication();
+        previous=next;
       };
     } catch {
     }
@@ -473,7 +535,7 @@ function profileContext(person, photos = []) {
     config: state.config,
     html: escapeHtml,
     portrait: sourcePortrait,
-    media: galleryMediaUrl,
+    media: state.config.publicSocialCore ? publicGalleryMediaUrl : galleryMediaUrl,
     distance: formatDistance(person.distance, person.distance_label),
     star: starIcon,
     grid: gridIcon,
@@ -639,6 +701,14 @@ async function showPerson(id, { historyMode = "push", photo = null } = {}) {
   photo || (state.privateAlbumOpen = !1), state.selectedPerson = person, state.personPhotos = [], state.album = null, state.albumRequests = [], state.galleryLoadError = !1, state.albumLoading = !0, state.profileRequest = (state.profileRequest || 0) + 1;
   const generation = state.profileRequest;
   photo === "upload" ? (state.personRouteView = "upload", document.body.dataset.personRoute = "upload", $("#profile-dialog-content").innerHTML = '<main class="gallery-experience"><p role="status">กำลังตรวจสอบโควตาและพื้นที่อัลบั้ม…</p></main>', openProfileSurface()) : renderPersonRoute(photo === "gallery" ? "gallery" : "profile");
+  if(state.config.profileGalleryEnabled===true && state.config.publicSocialCore){
+    try{
+      const result=await api("/api/social/public-gallery?user="+encodeURIComponent(id));
+      if(generation!==state.profileRequest)return;
+      state.personPhotos=result.photos||[];
+    }catch(error){if(generation!==state.profileRequest)return;state.personPhotos=[];state.galleryLoadError=true;}
+    state.albumLoading=false;renderPersonRoute("profile");return;
+  }
   if (!state.config.mediaUploadEnabled) {
     state.albumLoading = !1, renderPersonRoute("profile");
     return;
@@ -861,6 +931,7 @@ async function openChat(id) {
 function switchTab(tab) {
   if ((tab === "friends" && !state.config?.friendRequestsEnabled) || (state.config?.publicSocialCore && ((tab === "reviews" && !state.config.ratingsEnabled) || (tab === "chat" && !state.config.messagingEnabled)))) tab = "near";
   closeProfileSurface(), delete document.body.dataset.ownGallery, state.activeTab = tab, document.body.dataset.activeTab = tab;
+  if (tab === "profile") publicProfileUi?.show("home");
   const controls = $(".discovery-controls"), heading = $("#page-title");
   tab === "near" ? ($(".toolbar-context").append(heading), $(".toolbar").append(controls)) : ($("#discovery-control-storage").append(controls), $(".toolbar").append(heading)), heading.classList.toggle("toolbar-page", tab !== "near"), $(".toolbar")?.classList.remove("filters-open"), $("#filter-toggle")?.setAttribute("aria-expanded", "false");
   const labels = { near: "หาเพื่อน", friends: "เพื่อน", chat: "แชท", reviews: "ความคิดเห็น", profile: "โปรไฟล์" };
@@ -930,7 +1001,6 @@ $("#public-profile-form").addEventListener("submit", async event => {
 });
 
 async function initialize() {
-  offerDemoRetirement($("#retired-demo"));
   // A closed prelaunch is intentionally static: it must remain accessible when
   // the Cloudflare Functions allowance is exhausted. This marker exists only
   // in explicitly generated closed-prelaunch releases, never in normal builds.
@@ -960,6 +1030,12 @@ async function initialize() {
     }
     if(state.config.publicSocialCore) {
       document.body.dataset.publicSocialCore = "true";
+      publicProfileUi = mountPublicProfile({root:$("#profile-tab"),getState:()=>state,
+        openFriends:()=>{$("#primary-nav [data-tab=friends]").click();},
+        refresh:()=>$("#refresh").click(),escape:escapeHtml,mediaUrl:publicGalleryMediaUrl,
+        sendPhoto:sendPublicGalleryPhoto,managePhoto:(action,id)=>api("/api/social/public-gallery",{method:"POST",body:{action,id}}),
+        reloadGallery:async()=>{await loadOwnGallery();if(!$("#profile-dialog").hidden&&state.selectedPerson?.user_id===currentActor()&&state.personRouteView==="profile"){state.personPhotos=state.myGallery;renderPersonRoute("profile");}},notify:message=>toast(message),
+        reportPhoto:id=>{$("#media-report-form").elements.mediaId.value=id;$("#media-report-dialog").showModal();}});
       document.querySelectorAll('select[name="gender"],#gender-filter,#radius-filter').forEach(el=>{el.closest('label').hidden=true;el.disabled=true;});
       $("#gender-filter").value="ทั้งหมด";
       $("#radius-filter").value="5000";
@@ -998,6 +1074,8 @@ async function initialize() {
       throw error;
     }
     state.locationPublicationEnabled = state.config.publicDiscoveryEnabled && Number(state.profile.discovery_visible) === 1;
+    // Do not refresh a still-recent acknowledged location merely because the page reloaded.
+    if(state.locationPublicationEnabled&&Number.isFinite(Number(state.profile.located_at)))state.lastLocationPost=Math.min(Date.now(),Math.max(0,Number(state.profile.located_at)*1000));
     $("#global-status").textContent = "", delete document.body.dataset.flow, $("#social-view").hidden = !1, $("#always-on-uat-notice").hidden = !state.config.alwaysOnPrivateUat, localStorage.getItem("chatgun-notifications") === "enabled" && ($("#notification-toggle").textContent = "ปิดการแจ้งเตือนขณะเปิดแอป"), fillProfile(), await refreshSections(), await monitorLocationPermission(), resumeLocationPublication(), switchTab(state.activeTab), location.pathname === "/app/photos" && state.config.mediaUploadEnabled && openOwnGallery(!1);
     const route = routedProfile();
     if(route)await showPerson(route.user,{historyMode:'none',photo:route.photo}).catch(error=>toast(error.message,true));
@@ -1020,7 +1098,7 @@ $("#primary-nav").addEventListener("click", (event) => {
   if (button.dataset.tab === "friends") void loadRelationships().catch(() => {});
   if (button.dataset.tab === "chat") void loadRelationships().catch(() => {});
   if(button.dataset.tab==='reviews')void loadRatings().catch(error=>toast(error.message,true));
-  if(button.dataset.tab==='profile')void loadMediaSafety().catch(error=>toast(error.message,true));
+  if(button.dataset.tab==='profile'){void loadMediaSafety().catch(error=>toast(error.message,true));if(state.config.profileGalleryEnabled)void loadOwnGallery().catch(error=>toast(error.message,true));}
 });
 $("#onboarding-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1040,7 +1118,7 @@ $("#profile-form").addEventListener("submit", async (event) => {
   const data = new FormData(event.currentTarget);
   setBusy(event.submitter, !0);
   try {
-    state.profile = (await api("/api/social/profile", { method: "POST", body: { action: "edit", name: data.get("name"), gender: data.get("gender"), bio: data.get("bio"), interests: data.get("interests") } })).profile, fillProfile(), toast("บันทึกโปรไฟล์แล้ว");
+    state.profile = (await api("/api/social/profile", { method: "POST", body: { action: "edit", name: data.get("name"), gender: data.get("gender"), bio: data.get("bio"), interests: data.get("interests") } })).profile, fillProfile(), publicProfileUi?.show("home",{focus:true}), toast("บันทึกโปรไฟล์แล้ว");
   } catch (error) {
     toast(error.message, !0);
   } finally {
@@ -1137,6 +1215,7 @@ $("#verification-form").addEventListener("submit", async (event) => {
   }
 });
 $("#location-toggle").addEventListener("click", updateLocation);
+$("#location-resume").addEventListener("click",()=>{if(state.locationPublicationEnabled&&state.locationWatch===null)void updateLocation({resume:true,userInitiated:true});});
 $("#filter-toggle").addEventListener("click", () => {
   $("#discovery-filters .filter-host").append($(".filter-row")), $("#discovery-filters").showModal(), $("#filter-toggle").setAttribute("aria-expanded", "true");
 });
@@ -1153,6 +1232,19 @@ $("#refresh").addEventListener("click", async () => {
 let discoveryFilterTimer;
 [$("#people-search"), $("#radius-filter"), $("#gender-filter"), $("#interest-filter")].forEach((input) => input.addEventListener("input", ()=>{renderPeople();clearTimeout(discoveryFilterTimer);if(state.config?.publicDiscoveryEnabled)discoveryFilterTimer=setTimeout(()=>loadPeople().catch(error=>toast(error.message,true)),350);}));
 document.addEventListener("click", async (event) => {
+  const memberPhoto=event.target.closest("[data-cg-member-photo]");
+  if(memberPhoto&&state.config.profileGalleryEnabled){
+    const p=state.personPhotos?.find(item=>item.id===memberPhoto.dataset.cgMemberPhoto&&item.review_status==='released');
+    if(p)publicProfileUi?.openViewer(p,state.selectedPerson?.user_id===currentActor());
+    return;
+  }
+  const memberTab=event.target.closest('[data-cg-member-tab]');
+  if(memberTab){
+    const profile=memberTab.closest('.cg-member-profile'),photos=memberTab.dataset.cgMemberTab==='photos';
+    profile.querySelector('[data-cg-member-tab="photos"]').setAttribute('aria-pressed',String(photos));
+    profile.querySelector('[data-cg-member-tab="about"]').setAttribute('aria-pressed',String(!photos));
+    profile.querySelector('#cg-member-photos').hidden=!photos;profile.querySelector('#cg-member-about').hidden=photos;return;
+  }
   const notificationRead=event.target.closest('[data-notification-read]');
   if(notificationRead){notificationRead.disabled=true;try{await api('/api/social/moderation/notifications',{method:'POST',body:{id:notificationRead.dataset.notificationRead}});await loadMediaSafety();}catch(error){notificationRead.disabled=false;toast(error.message,true);}return;}
   if (event.target.closest("[data-gallery-upload-route]")) {

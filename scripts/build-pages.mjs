@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { approvedOwnerPilot } from './lib/owner-pilot-release.mjs';
 import { approvedPublicAccount, PUBLIC_ACCOUNT_POLICY_DIR } from './lib/public-account-release.mjs';
 import { approvedPublicSocial, PUBLIC_SOCIAL_POLICY_DIR } from './lib/public-social-release.mjs';
+import { approvedPublicGallery, PUBLIC_GALLERY_POLICY_DIR } from './lib/public-gallery-release.mjs';
 // An explicit public asset boundary: never publish repository/test/session/backup files.
 const output = resolve(process.env.CHATGUN_BUILD_DIR || "dist");
 if (output === resolve(".") || output === "/") throw new Error("Refusing workspace output");
@@ -18,15 +19,15 @@ writeFileSync(resolve(output,".chatgun-public-build"),"generated-public-assets\n
 for (const file of readdirSync(".", { withFileTypes: true })) {
   if (file.isFile() && !file.name.startsWith('playwright.') && (/\.(html|css|js|svg|ico|png|webp)$/u.test(file.name) || ["_headers", "_redirects", "_routes.json"].includes(file.name))) copyFileSync(file.name, resolve(output, file.name));
 }
-for (const directory of ["app", "assets"]) cpSync(directory, resolve(output, directory), { recursive: true, filter: source => !/\/(?:assets\/demo|app\/demo-(?:network|gallery|bootstrap)\.js)(?:\/|$)/u.test(source) });
+for (const directory of ["app", "assets"]) cpSync(directory, resolve(output, directory), { recursive: true, filter: source => !/(?:^|\/)(?:assets\/demo|app\/(?:demo-(?:network|gallery|bootstrap)|retire-demo)\.js)(?:\/|$)/u.test(source) });
 // Explicit, static-only public release mode for an exhausted/unavailable Functions API.
 // It never enables a real account, seeds a profile, or invents an API response.
 const releaseMode=process.env.CHATGUN_RELEASE_MODE||'default';
-if(!['default','closed-prelaunch','controlled-beta','public-21plus-account','public-21plus-social-core'].includes(releaseMode))throw Error('Unknown ChatGun release mode');
-const policyRelease=releaseMode==='controlled-beta'?approvedOwnerPilot():releaseMode==='public-21plus-account'?approvedPublicAccount():releaseMode==='public-21plus-social-core'?approvedPublicSocial():null;
-if(releaseMode==='public-21plus-account'||releaseMode==='public-21plus-social-core'){
+if(!['default','closed-prelaunch','controlled-beta','public-21plus-account','public-21plus-social-core','public-21plus-profile-gallery'].includes(releaseMode))throw Error('Unknown ChatGun release mode');
+const policyRelease=releaseMode==='controlled-beta'?approvedOwnerPilot():releaseMode==='public-21plus-account'?approvedPublicAccount():releaseMode==='public-21plus-social-core'?approvedPublicSocial():releaseMode==='public-21plus-profile-gallery'?approvedPublicGallery():null;
+if(['public-21plus-account','public-21plus-social-core','public-21plus-profile-gallery'].includes(releaseMode)){
   for(const page of Object.keys(policyRelease.files)){
-    copyFileSync(resolve(releaseMode==='public-21plus-social-core'?PUBLIC_SOCIAL_POLICY_DIR:PUBLIC_ACCOUNT_POLICY_DIR,'policies',page),resolve(output,page));
+    copyFileSync(resolve(releaseMode==='public-21plus-profile-gallery'?PUBLIC_GALLERY_POLICY_DIR:releaseMode==='public-21plus-social-core'?PUBLIC_SOCIAL_POLICY_DIR:PUBLIC_ACCOUNT_POLICY_DIR,'policies',page),resolve(output,page));
   }
 }
 const staticPrelaunch=releaseMode==='closed-prelaunch';
@@ -63,6 +64,21 @@ function versionAssets(directory,prefix=''){
   }
 }
 versionAssets(output);
+if(releaseMode==='public-21plus-profile-gallery'){
+  // Publication guard: previous personal contact must not survive in any
+  // current public asset. The accurate controller identity remains only in
+  // the reviewed Privacy Policy, which is available before data collection.
+  for(const asset of files){
+    const content=readFileSync(resolve(output,asset.path),'utf8');
+    if(content.toLowerCase().includes('natttano@outlook.com'))throw Error('Old personal contact found in '+asset.path);
+    if(asset.path!=='privacy.html'&&content.includes('เทพกร ทาโน'))throw Error('Controller identity outside Privacy Policy: '+asset.path);
+  }
+  const privacy=readFileSync(resolve(output,'privacy.html'),'utf8');
+  if(!privacy.includes('mailto:chatgun.social@gmail.com'))throw Error('Current public contact is missing');
+  for(const name of Object.keys(policyRelease.files)){
+    if(!readFileSync(resolve(output,name),'utf8').includes('name="robots" content="noindex, nofollow"'))throw Error('Legal page noindex missing '+name);
+  }
+}
 const manifest=JSON.stringify({commit,files},null,2)+'\n';writeFileSync(resolve(output,'release-assets.json'),manifest);
 writeFileSync(resolve(output,"release.json"),JSON.stringify({commit,requiredD1MigrationNumber:21,fictionalDemoEnabled:false,staticPrelaunch,releaseMode,...(policyRelease?{policyVersions:policyRelease.versions}:{}),assetsManifestSha256:createHash('sha256').update(manifest).digest('hex')})+"\n");
 console.log(`Public asset package: ${output}`);

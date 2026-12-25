@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/app/near-components.css">
   <link rel="stylesheet" href="/app/gallery-approved.css">
   <link rel="stylesheet" href="/app/online-presence.css">
+  <link rel="stylesheet" href="/app/public-profile.css">
   <script defer src="/app/gallery-approved.js"></script>
   <script defer src="/app/near-icons.js"></script>
   <script defer src="/app/near-components.js"></script>
@@ -43,7 +44,6 @@
         <a class="primary" href="/welcome">เกี่ยวกับ ChatGun</a>
         <button id="service-retry" type="button" class="secondary" hidden>ลองเชื่อมต่ออีกครั้ง</button>
       </section>
-      <section id="retired-demo" class="panel retired-demo" hidden aria-label="สำรองและลบข้อมูลตัวอย่างเดิม"></section>
 
       <section id="onboarding-view" class="onboarding" hidden>
         <div class="onboarding-panel">
@@ -93,12 +93,12 @@
         <div id="discovery-control-storage" hidden></div>
 
         <div id="near-tab" class="tab-view">
-          <section id="location-banner" class="location-banner">
+          <section id="location-banner" class="location-banner" hidden>
             <span class="location-icon">⌖</span>
             <div><strong>ค้นหาคนใกล้คุณ</strong><p>ตำแหน่งจริงไม่แสดงต่อสมาชิก และจะล้างเมื่อปิดการค้นหา</p></div>
             <button id="location-toggle" class="lime">เปิดตำแหน่ง</button>
           </section>
-          <div class="section-heading"><h2>คนใกล้คุณ <span id="people-count">0</span></h2></div>
+          <div class="section-heading"><h2>คนใกล้คุณ <span id="people-count">0</span></h2><button id="location-resume" class="secondary" type="button" hidden>อัปเดตตำแหน่ง</button></div>
           <div id="people-grid" class="people-grid near-components"></div>
           <nav id="discovery-pagination" class="discovery-pagination" aria-label="หน้ารายชื่อเพื่อน"></nav>
           <button id="discovery-more" class="secondary" type="button" hidden>โหลดรายชื่อเพิ่มเติม</button>
@@ -120,6 +120,31 @@
         <div id="reviews-tab" class="tab-view" hidden><p class="subtitle">▣ มีเพียงคุณที่อ่านความคิดเห็นเหล่านี้ได้</p><div id="reviews-list"></div><button id="reviews-more" type="button" class="secondary" hidden>โหลดความคิดเห็นเพิ่มเติม</button></div>
 
         <div id="profile-tab" class="tab-view near-components" hidden>
+          <section id="public-profile-home" class="cg-profile-shell" hidden aria-labelledby="cg-profile-name">
+            <header class="cg-profile-topbar">
+              <span class="cg-profile-brand"><img src="/logo.svg" alt=""><strong id="cg-profile-header-name">โปรไฟล์</strong></span>
+              <button type="button" id="cg-profile-menu" class="cg-profile-icon" aria-label="เปิดการตั้งค่า" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+            </header>
+            <div class="cg-profile-info">
+              <div class="cg-profile-identity"><div id="cg-profile-avatar" class="cg-profile-avatar" aria-label="รูปโปรไฟล์"></div><div class="cg-profile-metrics"><button type="button" id="cg-profile-friends"><strong id="cg-profile-friend-count">0</strong><span>เพื่อน</span></button><button type="button" id="cg-profile-requests"><strong id="cg-profile-request-count">0</strong><span>คำขอ</span></button></div></div>
+              <h2 id="cg-profile-name"></h2><p id="cg-profile-bio"></p>
+              <div class="cg-profile-actions" id="cg-profile-actions"><button id="cg-profile-edit" type="button" class="cg-profile-edit">แก้ไขโปรไฟล์</button></div>
+            </div>
+            <nav class="cg-profile-tabs" aria-label="ข้อมูลโปรไฟล์">
+              <button type="button" id="cg-profile-photos-tab" aria-pressed="true" aria-controls="cg-profile-photos"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg> รูปภาพ</button>
+              <button type="button" id="cg-profile-about-tab" aria-pressed="false" aria-controls="cg-profile-about"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> เกี่ยวกับ</button>
+            </nav>
+            <section id="cg-profile-photos" class="cg-profile-tab-body" aria-labelledby="cg-profile-photos-tab"><div id="cg-profile-gallery" class="cg-profile-grid"></div><p id="cg-profile-gallery-status" class="cg-profile-note" role="status">การอัปโหลดรูปภาพยังไม่เปิดใช้งาน</p></section>
+            <section id="cg-profile-about" class="cg-profile-tab-body" aria-labelledby="cg-profile-about-tab" hidden><h3>ความสนใจ</h3><div id="cg-profile-interests" class="cg-profile-interests"></div></section>
+          </section>
+          <section id="public-profile-edit" class="cg-profile-shell" hidden aria-labelledby="cg-profile-edit-title"><header class="cg-profile-topbar"><button type="button" data-cg-profile-home class="cg-profile-icon" aria-label="กลับ">←</button><h2 id="cg-profile-edit-title">แก้ไขโปรไฟล์</h2></header><div id="cg-profile-editor-host"></div></section>
+          <section id="public-profile-settings" class="cg-profile-shell" hidden aria-labelledby="cg-profile-settings-title"><header class="cg-profile-topbar"><button type="button" data-cg-profile-home class="cg-profile-icon" aria-label="กลับ">←</button><h2 id="cg-profile-settings-title">การตั้งค่า</h2></header>
+            <div class="cg-profile-settings-section"><h3>ความเป็นส่วนตัว</h3><div id="cg-profile-privacy"></div></div>
+            <div class="cg-profile-settings-section"><h3>การแจ้งเตือน</h3><div id="cg-profile-notification"></div><p class="cg-profile-note">การแจ้งเตือนขณะเปิดแอป ไม่ใช่ Push เมื่อปิดแอป</p></div>
+            <div class="cg-profile-settings-section"><h3>ผู้ใช้ที่บล็อกและความปลอดภัย</h3><div id="cg-profile-safety"></div></div>
+            <div class="cg-profile-settings-section"><h3>บัญชีและการเข้าสู่ระบบ</h3><a class="cg-settings-link" href="/account.html">จัดการบัญชี เชื่อมต่อบัญชี และออกจากระบบ <span aria-hidden="true">›</span></a><button class="cg-settings-link" type="button" id="cg-settings-refresh">รีเฟรชข้อมูล <span aria-hidden="true">↻</span></button></div>
+            <div class="cg-profile-settings-section"><h3>เกี่ยวกับ ChatGun</h3><a class="cg-settings-link" href="/privacy.html">นโยบายความเป็นส่วนตัว <span aria-hidden="true">›</span></a><a class="cg-settings-link" href="/terms.html">ข้อกำหนดการใช้บริการ <span aria-hidden="true">›</span></a><a class="cg-settings-link" href="/data-deletion.html">นโยบายการลบข้อมูล <span aria-hidden="true">›</span></a></div>
+          </section>
           <p class="subtitle">แนะนำตัวในแบบที่เป็นคุณ</p>
           <form id="profile-form" class="panel profile-form">
             <div id="profile-avatar" class="avatar large" aria-label="รูปโปรไฟล์ของคุณ"></div>
@@ -176,6 +201,14 @@
     </main>
   </div>
 
+  <dialog id="cg-profile-upload-dialog" class="cg-profile-dialog" aria-labelledby="cg-upload-title">
+    <div class="cg-dialog-head"><h2 id="cg-upload-title">เพิ่มรูปภาพ</h2><button type="button" data-cg-upload-close aria-label="ปิด">×</button></div>
+    <p>เลือกรูปทั่วไปของคุณ (JPG, PNG หรือ WebP) รูปจะรอ Admin ตรวจสอบก่อนแสดงให้สมาชิกคนอื่นเห็น</p>
+    <label class="cg-profile-file-label">เลือกรูปจากอุปกรณ์<input id="cg-profile-files" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <div id="cg-upload-previews" class="cg-profile-grid"></div><p id="cg-upload-status" class="cg-profile-note" role="status"></p>
+    <div class="cg-dialog-actions"><button type="button" class="secondary" data-cg-upload-close>ยกเลิก</button><button type="button" id="cg-upload-submit" class="primary" disabled>ส่งรูปให้ตรวจสอบ</button></div>
+  </dialog>
+  <dialog id="cg-profile-photo-dialog" class="cg-profile-dialog" aria-labelledby="cg-photo-title"><div class="cg-dialog-head"><h2 id="cg-photo-title">รูปภาพ</h2><button type="button" data-cg-photo-close aria-label="ปิด">×</button></div><div id="cg-photo-detail"></div><p id="cg-photo-status" role="status" class="cg-profile-note"></p><div id="cg-photo-controls" class="cg-dialog-actions"></div></dialog>
   <dialog id="discovery-filters" class="filter-dialog" aria-labelledby="filter-title"><button class="dialog-close" aria-label="ปิดตัวกรอง">×</button><h2 id="filter-title">ตัวกรองการค้นหา</h2><div class="filter-host"></div><footer><button class="secondary" data-clear-filters>ล้างตัวกรอง</button><button class="primary" data-apply-filters>แสดงผล</button></footer></dialog>
   <div id="profile-dialog" class="near-components" hidden><div id="profile-dialog-content"></div></div>
   <dialog id="rating-dialog"><button class="dialog-close" aria-label="ปิด">×</button><form id="rating-form"><h2>ให้คะแนน</h2><input type="hidden" name="target"><label>คะแนน<select name="score"><option value="5">5 ดาว</option><option value="4">4 ดาว</option><option value="3">3 ดาว</option><option value="2">2 ดาว</option><option value="1">1 ดาว</option></select></label><label>ความคิดเห็น<textarea name="comment" maxlength="500"></textarea></label><button class="primary">ส่งความคิดเห็น</button></form></dialog>

@@ -1,4 +1,4 @@
-import { safeUuid } from "../../_lib/crypto.js";
+import { safeUuid, sha256 } from "../../_lib/crypto.js";
 import {manualRetentionEnabled,manualRetentionPreview,executeManualRetention} from "../../_lib/manual-retention.js";
 import { eligibilityModeration } from '../../_lib/eligibility-review.js';
 import { onlineStatuses, writeOnlineHeartbeat } from '../../_lib/online-presence.js';
@@ -6,7 +6,7 @@ import { getSession, hasRecentAuthentication, rateLimit, requireCsrf, unixTime }
 import { RequestError, failure, json, readJson, requireSameOrigin } from "../../_lib/http.js";
 import { sanitizeImage } from "../../_lib/image.js";
 import { acceptanceFlowEnabled, currentAcceptance } from "../../_lib/acceptance.js";
-import { publicAccountOnlyMode, publicRegistrationEnabled, publicSocialCoreMode } from "../../_lib/admission-screen.js";
+import { publicAccountOnlyMode, publicRegistrationEnabled, publicSocialCoreMode, publicProfileGalleryEnabled, publicCoreEligibility } from "../../_lib/admission-screen.js";
 import { selfDeclaredAdult } from "../../_lib/age.js";
 import { requireCloudflareAdminAccess } from "../../_lib/cloudflare-admin-access.js";
 import { standaloneAdminEnabled, adminAccessContext, getAdminAccessSession, startAdminAccessSession, adminCsrfValid, logAdminAccessFailure } from '../../_lib/cloudflare-admin-session.js';
@@ -46,7 +46,7 @@ function enabled(value) {
 }
 
 function contactPolicy(env, options = {}) {
-  return { friendsOnly: enabled(env.FRIEND_REQUESTS_ENABLED), publicCore: publicSocialCoreMode(env), ...options };
+  return { friendsOnly: enabled(env.FRIEND_REQUESTS_ENABLED), publicCore: publicCoreEligibility(env), ...options };
 }
 
 function queuePage(request,limit=50){
@@ -58,7 +58,7 @@ function queueResult(rows,key,paging){const items=rows.results||[];return json({
 function betaTargetSql(env,alias){return enabled(env.BETA_ENROLLMENT_REQUIRED)?`EXISTS(SELECT 1 FROM beta_enrollments admitted WHERE admitted.user_id=${alias} AND admitted.status='active')`:'1';}
 async function requireBetaTarget(env,id){if(enabled(env.BETA_ENROLLMENT_REQUIRED)&&!await env.DB.prepare("SELECT 1 ok FROM beta_enrollments WHERE user_id=? AND status='active'").bind(id).first())throw new SocialError('not_found','ไม่พบสมาชิกที่มีสิทธิ์เข้าร่วม',404);}
 async function safeOnlineStatuses(env,viewer,targets){
-  if(!enabled(env.BETA_ENROLLMENT_REQUIRED))return onlineStatuses(env.DB,viewer,targets,undefined,publicSocialCoreMode(env));
+  if(!enabled(env.BETA_ENROLLMENT_REQUIRED))return onlineStatuses(env.DB,viewer,targets,undefined,publicCoreEligibility(env));
   const unique=[...new Set(targets)];if(!unique.length)return{};
   const admitted=await env.DB.prepare(`SELECT user_id FROM beta_enrollments WHERE status='active' AND user_id IN (${unique.map(()=>'?').join(',')})`).bind(...unique).all();
   return{...Object.fromEntries(unique.map(id=>[id,false])),...await onlineStatuses(env.DB,viewer,(admitted.results||[]).map(r=>r.user_id))};
@@ -280,7 +280,7 @@ async function profileFor(db, userId) {
 async function requireProfile(db, userId, env) {
   const profile = await profileFor(db, userId);
   if (!profile) throw new SocialError("onboarding_required", "กรุณาสร้างโปรไฟล์ก่อน", 403);
-  if(!await db.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(userId).first()) throw new SocialError('account_ineligible','บัญชีนี้ยังไม่มีสิทธิ์ใช้ฟีเจอร์สังคม',403);
+  if(!await db.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicCoreEligibility(env))}`).bind(userId).first()) throw new SocialError('account_ineligible','บัญชีนี้ยังไม่มีสิทธิ์ใช้ฟีเจอร์สังคม',403);
   return profile;
 }
 
@@ -379,6 +379,7 @@ async function config(env) {
     friendRequestsEnabled: socialAppEnabled && !accountOnly && enabled(env.FRIEND_REQUESTS_ENABLED),
     messagingEnabled: !accountOnly && enabled(env.MESSAGING_ENABLED),
     mediaUploadEnabled: !accountOnly && enabled(env.MEDIA_UPLOAD_ENABLED),
+    ...(publicSocialCoreMode(env) ? {profileGalleryEnabled:publicProfileGalleryEnabled(env)} : {}),
     mediaQuarantineEnabled: enabled(env.MEDIA_QUARANTINE_ENABLED),
     ratingsEnabled: !accountOnly && enabled(env.RATINGS_ENABLED),
     identityVerificationEnabled: !accountOnly && enabled(env.IDENTITY_VERIFICATION_ENABLED),
@@ -529,7 +530,7 @@ async function getProfile(request, env) {
   if (target !== session.user_id) {
     await requireBetaTarget(env,target);
     await requireProfile(env.DB, session.user_id, env);
-    if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(target).first()) throw new SocialError('not_found','ไม่พบโปรไฟล์',404);
+    if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicCoreEligibility(env))}`).bind(target).first()) throw new SocialError('not_found','ไม่พบโปรไฟล์',404);
     if (await isBlocked(env.DB, session.user_id, target)) {
       throw new SocialError("not_found", "ไม่พบโปรไฟล์", 404);
     }
@@ -665,7 +666,7 @@ async function discovery(request, env) {
            (SELECT AVG(score) FROM proximity_ratings r WHERE r.receiver_user_id = p.user_id) rating,
            (SELECT COUNT(*) FROM proximity_ratings r WHERE r.receiver_user_id = p.user_id) rating_count
     FROM member_profiles p JOIN users u ON u.id = p.user_id
-    WHERE p.user_id <> ? AND u.status = 'active' AND p.discovery_visible = 1 AND ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND ${betaTargetSql(env,'p.user_id')}
+    WHERE p.user_id <> ? AND u.status = 'active' AND p.discovery_visible = 1 AND ${eligibleSql('p.user_id', publicCoreEligibility(env))} AND ${betaTargetSql(env,'p.user_id')}
       AND p.located_at > ? AND p.accuracy ${publicSocialCoreMode(env)?"= 5000":"<= 50"}
       AND p.latitude BETWEEN ? AND ?
       AND (ABS(p.longitude-?)<=? OR ABS(p.longitude-?)>=360-?)
@@ -715,7 +716,7 @@ async function relationships(request, env) {
       FROM social_relationships r
       JOIN member_profiles p ON p.user_id=CASE WHEN r.user_low=? THEN r.user_high ELSE r.user_low END
       WHERE (r.user_low=? OR r.user_high=?)
-        AND ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND ${betaTargetSql(env,'p.user_id')}
+        AND ${eligibleSql('p.user_id', publicCoreEligibility(env))} AND ${betaTargetSql(env,'p.user_id')}
         AND ${unblockedSql('?','p.user_id')}
       ORDER BY r.updated_at DESC, r.id DESC
       LIMIT 201
@@ -733,7 +734,7 @@ async function relationships(request, env) {
   const target = identifier(body.target);
   await requireBetaTarget(env, target);
   if (!await targetExists(env.DB, target)
-      || !await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(target).first()) {
+      || !await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicCoreEligibility(env))}`).bind(target).first()) {
     throw new SocialError("invalid_target", "ไม่พบผู้ใช้", 404);
   }
   if (await isBlocked(env.DB, session.user_id, target)) {
@@ -842,7 +843,7 @@ async function conversations(request,env) {
     COALESCE(pref.muted,0) muted
     FROM activity a JOIN member_profiles p ON p.user_id=a.other_user_id
     LEFT JOIN chat_preferences pref ON pref.user_id=? AND pref.other_user_id=p.user_id
-    WHERE ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND ${unblockedSql('?','p.user_id')} AND ${betaTargetSql(env,'p.user_id')}
+    WHERE ${eligibleSql('p.user_id', publicCoreEligibility(env))} AND ${unblockedSql('?','p.user_id')} AND ${betaTargetSql(env,'p.user_id')}
       AND (?=0 OR EXISTS(SELECT 1 FROM social_relationships relationship
         WHERE relationship.status='accepted' AND (
           (relationship.user_low=? AND relationship.user_high=p.user_id)
@@ -889,7 +890,7 @@ async function albumAccess(request,env){
     if(!await canContact(env.DB,session.user_id,owner,contactPolicy(env))) throw new SocialError('contact_unavailable','ไม่สามารถขอสิทธิ์บัญชีนี้',403);
     await limited(env,'album_requests_hour',session.user_id,10,3600);
     const result=await env.DB.prepare(`INSERT INTO album_access_requests(id,album_owner_id,requester_id,status,created_at,updated_at)
-      SELECT ?,?,?,'pending',?,? WHERE ${eligibleSql('?', publicSocialCoreMode(env))} AND ${eligibleSql('?', publicSocialCoreMode(env))} AND ${unblockedSql('?','?')}
+      SELECT ?,?,?,'pending',?,? WHERE ${eligibleSql('?', publicCoreEligibility(env))} AND ${eligibleSql('?', publicCoreEligibility(env))} AND ${unblockedSql('?','?')}
         AND EXISTS(SELECT 1 FROM member_profiles p WHERE p.user_id=? AND p.direct_messages_enabled=1)
       ON CONFLICT(album_owner_id,requester_id) DO UPDATE SET status='pending',revision=revision+1,
         created_at=excluded.created_at,updated_at=excluded.updated_at,decided_by=NULL
@@ -904,7 +905,7 @@ async function albumAccess(request,env){
     if(body.action==='approve'){const target=await env.DB.prepare('SELECT requester_id FROM album_access_requests WHERE id=? AND album_owner_id=?').bind(identifier(body.id),session.user_id).first();if(target)await requireBetaTarget(env,target.requester_id);}
     const result=await env.DB.prepare(`UPDATE album_access_requests SET status=?,revision=revision+1,updated_at=?,decided_by=?
       WHERE id=? AND revision=? AND status=? AND ${actorColumn}=?
-      AND (?<>'approved' OR (${eligibleSql('album_owner_id', publicSocialCoreMode(env))} AND ${eligibleSql('requester_id', publicSocialCoreMode(env))}
+      AND (?<>'approved' OR (${eligibleSql('album_owner_id', publicCoreEligibility(env))} AND ${eligibleSql('requester_id', publicCoreEligibility(env))}
         AND ${unblockedSql('album_owner_id','requester_id')}))`)
       .bind(status,timestamp,session.user_id,identifier(body.id),body.revision,previous,session.user_id,status).run();
     if(!result.meta?.changes) throw new SocialError('album_transition_conflict','คำขอเปลี่ยนแปลงแล้วหรือคุณไม่มีสิทธิ์ กรุณาโหลดใหม่',409);
@@ -1095,7 +1096,7 @@ async function accessibleChatAsset(env, mediaId, userId) {
         SELECT 1 FROM social_messages message
         WHERE message.media_id = media.id AND message.unsent_at IS NULL
           AND (message.sender_user_id = ? OR message.receiver_user_id = ?)
-          AND ${eligibleSql('message.sender_user_id', publicSocialCoreMode(env))} AND ${eligibleSql('message.receiver_user_id', publicSocialCoreMode(env))}
+          AND ${eligibleSql('message.sender_user_id', publicCoreEligibility(env))} AND ${eligibleSql('message.receiver_user_id', publicCoreEligibility(env))}
           AND NOT EXISTS (
             SELECT 1 FROM social_blocks blocked
             WHERE (blocked.blocker_user_id = message.sender_user_id AND blocked.blocked_user_id = message.receiver_user_id)
@@ -1133,7 +1134,7 @@ async function chatAssets(request, env) {
         SELECT 1 FROM social_messages message
         WHERE message.media_id = media.id AND message.unsent_at IS NULL
           AND (message.sender_user_id = ? OR message.receiver_user_id = ?)
-          AND ${eligibleSql('message.sender_user_id', publicSocialCoreMode(env))} AND ${eligibleSql('message.receiver_user_id', publicSocialCoreMode(env))}
+          AND ${eligibleSql('message.sender_user_id', publicCoreEligibility(env))} AND ${eligibleSql('message.receiver_user_id', publicCoreEligibility(env))}
           AND NOT EXISTS (
             SELECT 1 FROM social_blocks blocked
             WHERE (blocked.blocker_user_id = message.sender_user_id AND blocked.blocked_user_id = message.receiver_user_id)
@@ -1608,6 +1609,7 @@ async function moderationMedia(request, env) {
     WHERE media.id = ? AND media.state = 'active' AND media.purpose IN ('profile','gallery','chat')
   `).bind(mediaId).first();
   if (!media) throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
+  if(publicGalleryKey(media.object_key)&&status==='released'&&category!=='general')throw new SocialError('invalid_category','รูปโปรไฟล์สาธารณะอนุมัติได้เฉพาะรูปทั่วไป หรือปฏิเสธรูปที่ไม่อนุญาต');
   if (Number(media.revision) !== expectedRevision) throw new SocialError("decision_conflict", "รายการนี้ถูกแก้ไขแล้ว กรุณาโหลดใหม่", 409);
   if (media.status === "rejected") throw new SocialError("appeal_required", "รูปที่ปฏิเสธแล้วต้องดำเนินการผ่านคำอุทธรณ์", 409);
   const decisionNonce = safeUuid();
@@ -1662,6 +1664,7 @@ async function moderationMediaObject(request, env, id) {
     WHERE media.id=? AND media.state IN ('active','pending_deletion') AND media.purpose IN ('profile','gallery','chat')
   `).bind(mediaId).first();
   if (!media || !env.MEDIA) throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
+  if(publicGalleryKey(media.object_key))await limited(env,'public_gallery_admin_media_global_day','global',200,86400);
   const object = await env.MEDIA.get(media.object_key);
   if (!object) throw new SocialError("not_found", "ไม่พบรูปภาพ", 404);
   await auditMediaSafety(env.DB, session.user_id, "object_view", mediaId, purpose);
@@ -1730,7 +1733,7 @@ async function moderationAccounts(request,env){
     try{results=await env.DB.batch([
       env.DB.prepare(`INSERT INTO beta_account_restrictions(id,user_id,report_id,reason,created_by,created_at)
         SELECT ?,u.id,?,?,?,? FROM users u
-        WHERE u.id=? AND ${eligibleSql('u.id', publicSocialCoreMode(env))} AND ${betaTargetSql(env,'u.id')}`).bind(id,reportId,reason,session.user_id,now,target),
+        WHERE u.id=? AND ${eligibleSql('u.id', publicCoreEligibility(env))} AND ${betaTargetSql(env,'u.id')}`).bind(id,reportId,reason,session.user_id,now,target),
       env.DB.prepare("UPDATE beta_enrollments SET status='revoked',revoked_at=? WHERE user_id=? AND EXISTS(SELECT 1 FROM beta_account_restrictions WHERE id=?)").bind(now,target,id),
       env.DB.prepare('UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM beta_account_restrictions WHERE id=?)').bind(now,target,id),
       env.DB.prepare('UPDATE member_profiles SET discovery_visible=0,latitude=NULL,longitude=NULL,accuracy=NULL,located_at=NULL WHERE user_id=? AND EXISTS(SELECT 1 FROM beta_account_restrictions WHERE id=?)').bind(target,id),
@@ -1844,11 +1847,15 @@ async function reportMedia(request, env) {
   const reasons = new Set(["harassment", "ncii", "minor_safety", "sexual_content", "violence", "privacy", "spam", "other"]);
   if (!reasons.has(body.reason)) throw new SocialError("invalid_category", "กรุณาเลือกเหตุผลการรายงาน");
   const media = await env.DB.prepare(`
-    SELECT m.owner_user_id,m.state,m.purpose,p.visibility,review.status review_status,review.category review_category
+    SELECT m.owner_user_id,m.state,m.purpose,m.object_key,p.visibility,review.status review_status,review.category review_category
     FROM social_media m JOIN media_safety_reviews review ON review.media_id=m.id
     LEFT JOIN profile_photos p ON p.media_id=m.id
     WHERE m.id=?
   `).bind(mediaId).first();
+  if(publicSocialCoreMode(env)){
+    if(!publicProfileGalleryEnabled(env)||!media||!publicGalleryKey(media.object_key)||media.purpose!=='gallery'||media.visibility!=='public'||media.review_category!=='general')throw new SocialError('not_found','ไม่พบรูปภาพ',404);
+    await requirePublicGalleryViewer(env,session.user_id,media.owner_user_id);
+  }
   if (!media || media.owner_user_id === session.user_id || media.state !== "active"
     || !await approvedMediaForViewer(env, media, session.user_id)
     || !(media.purpose==='chat'?await accessibleChatAsset(env,mediaId,session.user_id):['profile','gallery'].includes(media.purpose)&&await canViewPhoto(env.DB,session.user_id,media))
@@ -2086,7 +2093,7 @@ async function ratings(request, env) {
   const target = String(body.target || "");
   if (!target || target === session.user_id) throw new SocialError("invalid_target", "ไม่พบผู้ใช้", 404);
   await requireBetaTarget(env,target);
-  if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicSocialCoreMode(env))}`).bind(target).first())throw new SocialError('invalid_target','ไม่พบผู้ใช้',404);
+  if(!await env.DB.prepare(`SELECT 1 ok WHERE ${eligibleSql('?', publicCoreEligibility(env))}`).bind(target).first())throw new SocialError('invalid_target','ไม่พบผู้ใช้',404);
   const score = Number(body.score);
   if (!Number.isInteger(score) || score < 1 || score > 5) throw new SocialError("invalid_score", "เลือกคะแนน 1–5");
   if (await isBlocked(env.DB, session.user_id, target)) throw new SocialError("blocked", "ไม่สามารถให้คะแนนผู้ใช้นี้", 403);
@@ -2128,8 +2135,171 @@ async function mayViewProfile(db, env, viewer, owner) {
   if (!enabled(env.PUBLIC_DISCOVERY_ENABLED)) return false;
   return Boolean(await db.prepare(`
     SELECT 1 visible FROM member_profiles p JOIN users u ON u.id = p.user_id
-    WHERE p.user_id = ? AND u.status = 'active' AND ${eligibleSql('p.user_id', publicSocialCoreMode(env))} AND p.discovery_visible = 1 AND p.located_at > ?
+    WHERE p.user_id = ? AND u.status = 'active' AND ${eligibleSql('p.user_id', publicCoreEligibility(env))} AND p.discovery_visible = 1 AND p.located_at > ?
   `).bind(owner, unixTime() - LOCATION_FRESH_SECONDS).first());
+}
+
+// Public gallery is a new, isolated surface. Legacy photos, chat media,
+// private-album grants, likes, comments and identity evidence are not exposed.
+const PUBLIC_GALLERY_PREFIX = 'public-profile-v1/';
+const PUBLIC_GALLERY_MAX_BYTES = 512 * 1024;
+const PUBLIC_GALLERY_MAX_ATTEMPTS = 2000; // lifetime allocation: <= 1000 MiB, even with orphaned files
+const publicGalleryKey = value => typeof value==='string' && value.startsWith(PUBLIC_GALLERY_PREFIX);
+
+async function requirePublicGalleryViewer(env, viewer, owner) {
+  if(viewer===owner)return;
+  const db=env.DB;
+  if(!await db.prepare(`SELECT 1 ok WHERE ${eligibleSql('?',publicCoreEligibility(env))}`).bind(owner).first()
+    || await isBlocked(db,viewer,owner)) throw new SocialError('not_found','ไม่พบรูปภาพ',404);
+  const friend=await canContact(db,viewer,owner,contactPolicy(env,{send:false}));
+  if(friend)return;
+  const visible=enabled(env.PUBLIC_DISCOVERY_ENABLED)&&await db.prepare(
+    'SELECT 1 ok FROM member_profiles WHERE user_id=? AND discovery_visible=1 AND located_at>?'
+  ).bind(owner,unixTime()-LOCATION_FRESH_SECONDS).first();
+  if(!visible)throw new SocialError('not_found','ไม่พบรูปภาพ',404);
+}
+
+async function reservePublicGalleryBudget(db) {
+  // Use the existing atomically updated D1 table, but a fixed non-expiring
+  // global bucket independent of account deletion and rate-limit pepper changes.
+  // Never refund attempted storage writes: conservative even on R2/DB failures.
+  const r=await db.prepare(`
+    INSERT INTO rate_limits(scope,key_hash,window_start,count,expires_at)
+    VALUES ('public_gallery_storage_v1','global',0,1,253402300799)
+    ON CONFLICT(scope,key_hash,window_start) DO UPDATE SET count=count+1
+    WHERE count < ?
+    RETURNING count
+  `).bind(PUBLIC_GALLERY_MAX_ATTEMPTS).first();
+  if(!r)throw new SocialError('gallery_storage_limit','พื้นที่รูปภาพของ ChatGun ถึงขีดจำกัดชั่วคราว กรุณาติดต่อผู้ดูแล',429);
+}
+async function readPublicGalleryImage(request) {
+  if(request.headers.get('content-type')!=='image/jpeg')throw new SocialError('invalid_image','กรุณาเลือกรูป JPG, PNG หรือ WebP ผ่านหน้าโปรไฟล์');
+  const length=Number(request.headers.get('content-length')||0);
+  if(length>PUBLIC_GALLERY_MAX_BYTES||!request.body)throw new SocialError('invalid_file_size','รูปต้องไม่เกิน 512 KB หลังปรับขนาด',413);
+  const reader=request.body.getReader(),chunks=[];
+  let total=0;
+  try {
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      total+=value.byteLength;
+      if(total>PUBLIC_GALLERY_MAX_BYTES){await reader.cancel().catch(()=>{});throw new SocialError('invalid_file_size','รูปต้องไม่เกิน 512 KB หลังปรับขนาด',413);}
+      chunks.push(value);
+    }
+  } finally {reader.releaseLock();}
+  const raw=new Uint8Array(total);let at=0;
+  for(const chunk of chunks){raw.set(chunk,at);at+=chunk.byteLength;}
+  let image;
+  try{image=sanitizeImage(raw,'image/jpeg');}
+  catch{throw new SocialError('invalid_image','ไฟล์รูปไม่ถูกต้อง');}
+  if(image.contentType!=='image/jpeg'||image.width>1600||image.height>1600||image.bytes.length>PUBLIC_GALLERY_MAX_BYTES)throw new SocialError('invalid_image','รูปต้องเป็นภาพนิ่งขนาดไม่เกิน 1600 พิกเซล');
+  return image;
+}
+
+async function publicProfileGallery(request, env) {
+  if(!publicProfileGalleryEnabled(env))throw new SocialError('feature_disabled','รูปภาพยังไม่เปิดใช้งาน',404);
+  const session=await authenticated(request,env,{csrf:request.method==='POST'});
+  const actor=session.user_id;
+  await requireProfile(env.DB,actor,env);
+  if(request.method==='GET'){
+    const owner=identifier(new URL(request.url).searchParams.get('user')||actor);
+    await limited(env,'public_gallery_list_user_hour',actor,120,3600);
+    await requirePublicGalleryViewer(env,actor,owner);
+    const rows=await env.DB.prepare(`
+      SELECT p.media_id id,p.created_at,r.status review_status,r.category review_category,
+             CASE WHEN mp.selected_photo_id=p.media_id AND r.status='released' AND r.category='general' AND m.state='active' THEN 1 ELSE 0 END selected
+      FROM profile_photos p JOIN social_media m ON m.id=p.media_id AND m.owner_user_id=p.owner_user_id
+      JOIN media_safety_reviews r ON r.media_id=m.id JOIN member_profiles mp ON mp.user_id=p.owner_user_id
+      WHERE p.owner_user_id=? AND p.visibility='public' AND m.purpose='gallery' AND m.object_key LIKE 'public-profile-v1/%'
+       AND ((m.state='active' AND r.status='released' AND r.category='general')
+       OR (p.owner_user_id=? AND ((m.state='active' AND r.status='pending') OR (r.status='rejected' AND m.state IN ('active','pending_deletion')))))
+      ORDER BY p.created_at DESC,p.media_id DESC LIMIT 12
+    `).bind(owner,actor).all();
+    return json({photos:(rows.results||[]).map(p=>({id:p.id,created_at:p.created_at,review_status:p.review_status,selected:!!p.selected})),limit:12});
+  }
+  if(request.headers.get('content-type')==='image/jpeg'){
+    await limited(env,'public_gallery_upload_user_hour',actor,12,3600);
+    const idempotencyKey='pg2:'+await sha256(uploadIdempotencyKey(request));
+    const image=await readPublicGalleryImage(request);
+    const reservation=await reserveMediaUpload(env.DB,actor,'gallery',idempotencyKey);
+    if(reservation.replay){
+      const prior=await env.DB.prepare("SELECT p.media_id FROM profile_photos p JOIN social_media m ON m.id=p.media_id WHERE p.media_id=? AND p.owner_user_id=? AND m.object_key LIKE 'public-profile-v1/%'").bind(reservation.result_id,actor).first();
+      if(!prior)throw new SocialError('idempotency_conflict','รูปเดิมไม่พร้อมใช้งาน กรุณาเลือกใหม่',409);
+      return json({id:prior.media_id,idempotentReplay:true},200);
+    }
+    const timestamp=unixTime(),id=safeUuid(),objectKey=PUBLIC_GALLERY_PREFIX+safeUuid();
+    let putAttempted=false;
+    try{
+      const count=await env.DB.prepare('SELECT COUNT(*) n FROM profile_photos WHERE owner_user_id=?').bind(actor).first();
+      if(Number(count?.n||0)>=12)throw new SocialError('gallery_full','อัปโหลดได้สูงสุด 12 รูป กรุณาติดต่อผู้ดูแล',409);
+      await limited(env,'public_gallery_upload_global_day','global',60,86400);
+      await reservePublicGalleryBudget(env.DB);
+      // Recheck current state before touching storage. Existing D1 triggers
+      // also bound profile capacity and the transaction is atomic.
+      await requireProfile(env.DB,actor,env);
+      putAttempted=true;
+      await env.MEDIA.put(objectKey,image.bytes,{httpMetadata:{contentType:'image/jpeg'},storageClass:'Standard',customMetadata:{purpose:'gallery'}});
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO social_media(id,owner_user_id,object_key,purpose,content_type,byte_size,created_at) VALUES (?,?,?,'gallery','image/jpeg',?,?)`)
+          .bind(id,actor,objectKey,image.bytes.length,timestamp),
+        env.DB.prepare(`INSERT INTO profile_photos(media_id,owner_user_id,caption,visibility,created_at) VALUES (?,?,'','public',?)`).bind(id,actor,timestamp),
+        env.DB.prepare(`INSERT INTO media_safety_reviews(media_id,status,source,created_at) VALUES (?,'pending','manual',?)`).bind(id,timestamp),
+        completeMediaUploadStatement(env.DB,actor,'gallery',idempotencyKey,id,id,timestamp),
+      ]);
+    }catch(error){
+      if(putAttempted)try{await env.MEDIA.delete(objectKey);}catch{
+        await env.DB.prepare(`INSERT OR IGNORE INTO media_deletion_queue(object_key,operation_id,next_attempt_at,created_at) VALUES(?,?,?,?)`).bind(objectKey,safeUuid(),timestamp,timestamp).run();
+      }
+      await releaseMediaUpload(env.DB,actor,'gallery',idempotencyKey).catch(()=>{});
+      if(String(error).includes('gallery_capacity_exceeded'))throw new SocialError('gallery_full','อัปโหลดได้สูงสุด 12 รูป',409);
+      throw error;
+    }
+    return json({id,reviewStatus:'pending'},201);
+  }
+  const body=await readJson(request),id=identifier(body.id,'ไม่พบรูปภาพ');
+  await limited(env,'public_gallery_manage_user_hour',actor,30,3600);
+  const photo=await env.DB.prepare(`SELECT p.owner_user_id,m.object_key,m.state,r.status,r.category FROM profile_photos p
+    JOIN social_media m ON m.id=p.media_id AND m.owner_user_id=p.owner_user_id JOIN media_safety_reviews r ON r.media_id=m.id
+    WHERE p.media_id=? AND p.owner_user_id=? AND p.visibility='public' AND m.object_key LIKE 'public-profile-v1/%'`).bind(id,actor).first();
+  if(!photo)throw new SocialError('not_found','ไม่พบรูปภาพของคุณ',404);
+  if(body.action==='delete'){
+    const timestamp=unixTime();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE member_profiles SET selected_photo_id=NULL,updated_at=? WHERE user_id=? AND selected_photo_id=?').bind(timestamp,actor,id),
+      env.DB.prepare('DELETE FROM profile_photos WHERE media_id=? AND owner_user_id=?').bind(id,actor),
+      env.DB.prepare("UPDATE social_media SET state='pending_deletion' WHERE id=? AND owner_user_id=?").bind(id,actor),
+      env.DB.prepare('INSERT OR IGNORE INTO media_deletion_queue(object_key,operation_id,next_attempt_at,created_at) VALUES (?,?,?,?)').bind(photo.object_key,safeUuid(),timestamp,timestamp),
+    ]);
+    return json({ok:true,mediaDeletionPending:true});
+  }
+  if(body.action==='select'){
+    const result=await env.DB.prepare(`UPDATE member_profiles SET selected_photo_id=?,updated_at=? WHERE user_id=?
+      AND EXISTS (SELECT 1 FROM profile_photos p JOIN social_media m ON m.id=p.media_id AND m.state='active'
+        JOIN media_safety_reviews r ON r.media_id=m.id AND r.status='released' AND r.category='general'
+        WHERE p.media_id=? AND p.owner_user_id=? AND p.visibility='public' AND m.object_key LIKE 'public-profile-v1/%')`)
+      .bind(id,unixTime(),actor,id,actor).run();
+    if(!Number(result.meta?.changes||0))throw new SocialError('photo_not_approved','รูปนี้ยังไม่ได้รับอนุมัติ',409);
+    return json({ok:true});
+  }
+  throw new SocialError('invalid_action','คำขอไม่ถูกต้อง');
+}
+
+async function publicProfileGalleryMedia(request,env,id){
+  if(!publicProfileGalleryEnabled(env))throw new SocialError('feature_disabled','รูปภาพยังไม่เปิดใช้งาน',404);
+  const session=await authenticated(request,env);
+  await requireProfile(env.DB,session.user_id,env);
+  const media=await env.DB.prepare(`SELECT m.object_key,m.content_type,m.owner_user_id
+    FROM social_media m JOIN profile_photos p ON p.media_id=m.id AND p.owner_user_id=m.owner_user_id
+    JOIN media_safety_reviews r ON r.media_id=m.id
+    WHERE m.id=? AND m.purpose='gallery' AND m.state='active' AND m.object_key LIKE 'public-profile-v1/%'
+      AND p.visibility='public' AND r.status='released' AND r.category='general'`).bind(identifier(id,'ไม่พบรูปภาพ')).first();
+  if(!media)throw new SocialError('not_found','ไม่พบรูปภาพ',404);
+  await requirePublicGalleryViewer(env,session.user_id,media.owner_user_id);
+  await limited(env,'public_gallery_media_user_hour',session.user_id,180,3600);
+  await limited(env,'public_gallery_media_global_day','global',10000,86400);
+  const object=await env.MEDIA.get(media.object_key);
+  if(!object)throw new SocialError('not_found','ไม่พบรูปภาพ',404);
+  return new Response(object.body,{headers:{'content-type':'image/jpeg','cache-control':'private, no-store, max-age=0',
+    'x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
 }
 
 async function gallery(request, env) {
@@ -2181,7 +2351,7 @@ async function gallery(request, env) {
       const comments = await env.DB.prepare(`
         SELECT c.id, c.body, c.created_at, p.user_id sender_user_id, p.name sender_name
         FROM photo_comments c JOIN member_profiles p ON p.user_id = c.sender_user_id
-        WHERE c.media_id = ? AND ${unblockedSql('c.sender_user_id','?')} AND ${eligibleSql('c.sender_user_id', publicSocialCoreMode(env))} ORDER BY c.created_at ASC,c.id LIMIT 200
+        WHERE c.media_id = ? AND ${unblockedSql('c.sender_user_id','?')} AND ${eligibleSql('c.sender_user_id', publicCoreEligibility(env))} ORDER BY c.created_at ASC,c.id LIMIT 200
       `).bind(id,session.user_id,session.user_id).all();
       return json({ photos, comments: comments.results || [], owner });
     }
@@ -2493,6 +2663,9 @@ export async function onRequest({ request, env }) {
       !["/api/social/profile", "/api/social/onboarding/member", "/api/social/onboarding/adult", "/api/social/account-appeals"].includes(path)) {
       return failure("ฟีเจอร์นี้ยังไม่เปิดใช้งาน", 404, "feature_disabled");
     }
+    if (publicSocialCoreMode(env) && path === '/api/social/public-gallery' && ['GET','POST'].includes(request.method)) return await publicProfileGallery(request,env);
+    if (publicSocialCoreMode(env) && path.startsWith('/api/social/public-gallery/media/') && request.method==='GET') return await publicProfileGalleryMedia(request,env,decodeURIComponent(path.slice('/api/social/public-gallery/media/'.length)));
+    if (publicProfileGalleryEnabled(env) && path === '/api/social/reports/media' && request.method==='POST') return await reportMedia(request,env);
     if (publicSocialCoreMode(env) && !path.startsWith("/api/social/moderation/") &&
       !["profile","onboarding/member","onboarding/adult","account-appeals","online","conversations","chat-preferences",
         "discovery","relationships","blocks","messages","reports"].map(p=>"/api/social/"+p).includes(path)) {

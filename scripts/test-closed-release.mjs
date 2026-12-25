@@ -41,7 +41,7 @@ try{
     const r=await fetch(origin+'/'+file.path+'?v='+release.commit);assert.equal(r.status,200,file.path);assert.equal(hash(Buffer.from(await r.arrayBuffer())),file.sha256,file.path);assets++;
   }
   check('versioned JavaScript/CSS hashes match build',assets>10);
-  for(const path of ['/assets/demo/network.json','/assets/demo/01.png','/app/demo-network.js','/app/demo-gallery.js','/app/demo-bootstrap.js'])check('retired '+path,(await fetch(origin+path)).status===404);
+  for(const path of ['/assets/demo/network.json','/assets/demo/01.png','/app/demo-network.js','/app/demo-gallery.js','/app/demo-bootstrap.js','/app/retire-demo.js'])check('retired '+path,(await fetch(origin+path)).status===404);
   const nojs=await browser.newContext({javaScriptEnabled:false});const fallback=await nojs.newPage();await fallback.goto(origin);check('prelaunch renders without JavaScript',await fallback.locator('#disabled-view').isVisible());await nojs.close();
   for(const width of [390,768,1440]){
     const context=await browser.newContext({viewport:{width,height:900}}),page=await context.newPage(),errors=[],apis=[],failedAssets=[];
@@ -61,13 +61,16 @@ try{
     localStorage.setItem('unrelated-recovery-test','keep');document.cookie='unrelated-recovery-test=keep; path=/; SameSite=Lax';
     const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo',1);r.onupgradeneeded=()=>r.result.createObjectStore('state');r.onsuccess=()=>resolve(r.result);});
     await new Promise(resolve=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put({messages:['edited fictional recovery fixture'],photos:['local-only']},'chatgun-browser-demo-v1');tx.objectStore('state').put({keep:true},'unrelated-real-record-test');tx.oncomplete=resolve;});db.close();
-  });await page.reload();await page.locator('[data-export-retired]').waitFor();
-  const download=page.waitForEvent('download');await page.locator('[data-export-retired]').click();const data=JSON.parse(readFileSync(await(await download).path(),'utf8'));check('returning browser can export edits',data.messages[0]==='edited fictional recovery fixture');
-  await page.screenshot({path:`${output}/screens/${stage}/retirement-choice-390.png`});await page.locator('[data-remove-retired]').click();await page.getByRole('status').filter({hasText:'ลบเฉพาะข้อมูลตัวอย่างแล้ว'}).waitFor();
-  check('selective removal preserves unrelated storage and cookie',await page.evaluate(async()=>{
+  });await page.reload();await page.locator('#disabled-view').waitFor();
+  check('returning browser never displays a retired Demo notice',await page.locator('#retired-demo,[data-export-retired],[data-remove-retired]').count()===0);
+  check('retired Demo heading absent',await page.getByText('เลิกใช้ข้อมูลตัวอย่างแล้ว',{exact:true}).count()===0);
+  await page.screenshot({path:`${output}/screens/${stage}/no-retirement-notice-390.png`});
+  await page.reload();await page.locator('#disabled-view').waitFor();
+  check('legacy demo, unrelated storage and cookie all remain untouched',await page.evaluate(async()=>{
     const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo');r.onsuccess=()=>resolve(r.result);});
     const get=key=>new Promise(resolve=>{const r=db.transaction('state').objectStore('state').get(key);r.onsuccess=()=>resolve(r.result);});
-    const retired=await get('chatgun-browser-demo-v1'),kept=await get('unrelated-real-record-test');db.close();return !retired&&kept.keep&&localStorage.getItem('unrelated-recovery-test')==='keep'&&document.cookie.includes('unrelated-recovery-test=keep');
+    const retired=await get('chatgun-browser-demo-v1'),kept=await get('unrelated-real-record-test');db.close();
+    return retired?.messages?.[0]==='edited fictional recovery fixture'&&retired?.photos?.[0]==='local-only'&&kept?.keep&&localStorage.getItem('unrelated-recovery-test')==='keep'&&document.cookie.includes('unrelated-recovery-test=keep');
   }));await context.close();
   const result={checkedAt:new Date().toISOString(),origin,stage,commit:release.commit,staticPrelaunch:true,passed:checks.length,failed:0,skipped:0,hashedAssets:assets,checks,realOAuth:'NOT RUN; disabled',realSocialActivation:false,browserRecovery:'disposable test context only; no owner browser storage accessed'};
   writeFileSync(`${output}/${stage}-static-tests.json`,JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify({stage,commit:release.commit,passed:checks.length,hashedAssets:assets}));

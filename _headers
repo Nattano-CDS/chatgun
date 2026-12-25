@@ -36,15 +36,19 @@
 
 /privacy*
   Cache-Control: no-cache, no-transform
+  X-Robots-Tag: noindex, nofollow
 
 /terms*
   Cache-Control: no-cache, no-transform
+  X-Robots-Tag: noindex, nofollow
 
 /data-deletion*
   Cache-Control: no-cache, no-transform
+  X-Robots-Tag: noindex, nofollow
 
 /beta-notice*
   Cache-Control: no-cache, no-transform
+  X-Robots-Tag: noindex, nofollow
 
 /canary-notice*
   Cache-Control: no-cache, no-transform

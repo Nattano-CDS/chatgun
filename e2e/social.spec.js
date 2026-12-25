@@ -95,10 +95,109 @@ test('approved location publication resumes after refresh and survives transient
   await page.goto('/app/');
   await expect.poll(() => actions.filter(action => action === 'location').length).toBe(1);
   await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
   await page.reload();
   await expect.poll(() => actions.filter(action => action === 'location').length).toBe(2);
   await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
   expect(actions).not.toContain('hide');
+});
+
+test('refresh with an existing location lease does not request temporary browser permission again', async ({page})=>{
+  let fresh=true;
+  const actions=[];
+  await page.route('**/api/social/profile',route=>route.fulfill({json:{profile:{user_id:'me',name:'Local test member',discovery_visible:1,located_at:Math.floor(Date.now()/1000)}}}));
+  await page.route('**/api/social/discovery**',route=>{
+    if(route.request().method()==='POST'){actions.push(route.request().postDataJSON().action);return route.fulfill({json:{profile:{discovery_visible:1}}});}
+    return route.fulfill({json:{locationFresh:fresh,people:[]}});
+  });
+  await page.addInitScript(()=>{
+    window.__locationReads=0;
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'prompt',onchange:null})}});
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+      watchPosition(){window.__locationReads++;return 1;},clearWatch(){},getCurrentPosition(){window.__locationReads++;}
+    }});
+  });
+  await page.goto('/app/');
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
+  await expect(page.locator('#location-resume')).toBeHidden();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('ปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeHidden();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+  expect(actions).toEqual([]);
+  fresh=false;
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-resume')).toBeVisible();
+  await expect(page.locator('#location-banner')).toBeHidden();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+  await page.locator('#location-resume').click();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(1);
+});
+
+test('a granted browser permission does not reactivate a server-disabled location preference',async({page})=>{
+  await page.addInitScript(()=>{
+    window.__locationReads=0;
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+      watchPosition(){window.__locationReads++;return 1;},clearWatch(){},getCurrentPosition(){window.__locationReads++;}
+    }});
+  });
+  await page.goto('/app/');
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  await expect(page.locator('#location-banner')).toBeVisible();
+  expect(await page.evaluate(()=>window.__locationReads)).toBe(0);
+});
+
+test('opening Location hides the entire banner, and the real privacy control can turn it off',async({page})=>{
+  let enabled=false, locatedAt=null;
+  const actions=[];
+  await page.route('**/api/social/config',r=>r.fulfill({json:{...config,publicSocialCore:true,ratingsEnabled:false,mediaUploadEnabled:false,onlineStatusEnabled:false}}));
+  const profile=()=>({user_id:'me',name:'Local test member',bio:'',interests:'',gender:'ไม่ระบุ',discovery_visible:enabled?1:0,located_at:locatedAt});
+  await page.route('**/api/social/profile',route=>{
+    if(route.request().method()==='POST'&&route.request().postDataJSON().action==='hide'){actions.push('profile-hide');enabled=false;locatedAt=null;}
+    return route.fulfill({json:{profile:profile()}});
+  });
+  await page.route('**/api/social/discovery**',route=>{
+    if(route.request().method()==='POST'){const action=route.request().postDataJSON().action;actions.push(action);enabled=action==='location';locatedAt=enabled?Math.floor(Date.now()/1000):null;return route.fulfill({json:{profile:profile()}});}
+    return route.fulfill({json:{locationFresh:enabled,people:[]}});
+  });
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+      watchPosition(success){setTimeout(()=>success({coords:{latitude:13.75,longitude:100.5,accuracy:10}}),10);return 1;},
+      clearWatch(){},getCurrentPosition(success){success({coords:{latitude:13.75,longitude:100.5,accuracy:10}});}
+    }});
+  });
+  await page.goto('/app/');
+  await expect(page.locator('#location-banner')).toBeVisible();
+  await page.locator('#location-toggle').click();
+  await expect.poll(()=>actions.includes('location')).toBe(true);
+  await expect(page.locator('#location-banner')).toBeHidden();
+  await expect(page.locator('#location-resume')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#location-banner')).toBeHidden();
+  await page.locator('#primary-nav [data-tab=profile]').click();
+  await page.locator('#cg-profile-menu').click();
+  await expect(page.locator('#public-profile-settings #hide-discovery')).toBeVisible();
+  await page.locator('#hide-discovery').click();
+  await expect.poll(()=>actions.includes('profile-hide')).toBe(true);
+  await page.locator('#primary-nav [data-tab=near]').click();
+  await expect(page.locator('#location-banner')).toBeVisible();
+  await expect(page.locator('#location-toggle')).toHaveText('เปิดตำแหน่ง');
+  await page.reload();
+  await expect(page.locator('#location-banner')).toBeVisible();
 });
 
 test('mobile software keyboard leaves no navigation-sized gap below the chat composer', async ({ page }) => {
@@ -416,6 +515,41 @@ test('source header switches out discovery controls; gallery distinguishes loadi
   await expect(page.locator('.gallery-experience .viewer-hint')).toContainText('ยังไม่มีรูป');
 });
 
+test("legacy browser demo data remains private and never displays a retirement panel", async ({ page }) => {
+  await page.goto("/app/");
+  await expect(page.locator("#app")).toHaveAttribute("aria-busy","false");
+  const legacy={name:"local fictional snapshot",photos:[],messages:[]};
+  await page.evaluate(async snapshot=>{
+    const db=await new Promise((resolve,reject)=>{
+      const req=indexedDB.open("chatgun-demo",1);
+      req.onupgradeneeded=()=>req.result.createObjectStore("state");
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+    });
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction("state","readwrite");
+      tx.objectStore("state").put(snapshot,"chatgun-browser-demo-v1");
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+    });
+    db.close();
+  },legacy);
+  const retiredRequests=[];
+  page.on("request",request=>{if(new URL(request.url()).pathname.endsWith("/retire-demo.js"))retiredRequests.push(request.url());});
+  await page.reload();
+  await expect(page.locator("#app")).toHaveAttribute("aria-busy","false");
+  await expect(page.locator("#retired-demo")).toHaveCount(0);
+  await expect(page.getByText("เลิกใช้ข้อมูลตัวอย่างแล้ว",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"ลบเฉพาะข้อมูลตัวอย่าง"})).toHaveCount(0);
+  await page.locator('#primary-nav button[data-tab="profile"]').click();
+  await expect(page.locator("#retired-demo")).toHaveCount(0);
+  expect(retiredRequests).toEqual([]);
+  const retained=await page.evaluate(async ()=>{
+    const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("chatgun-demo");req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    const snapshot=await new Promise((resolve,reject)=>{const req=db.transaction("state","readonly").objectStore("state").get("chatgun-browser-demo-v1");req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    db.close();return snapshot;
+  });
+  expect(retained).toEqual(legacy);
+});
+
 test("retired demo cannot be re-enabled by a stale configuration flag", async ({ page }) => {
   await page.unroute("**/api/**");
   await page.route("**/api/social/config", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...config, socialAppEnabled: false, demoModeEnabled: true }) }));
@@ -512,6 +646,37 @@ test('approved public text-social shell shows the usable features without reques
  await expect(page.locator('#manage-gallery')).toBeHidden();
  await expect(page.locator('#view-own-profile')).toBeVisible();
  await expect(page.locator('#appealable-media')).toBeHidden();
+ await expect(page.locator('#public-profile-home')).toBeVisible();
+ await expect(page.locator('#cg-profile-friend-count')).toHaveText('1');
+ await expect(page.locator('#cg-profile-photos-tab')).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('#cg-profile-photos')).toBeVisible();
+ await expect(page.locator('#cg-photo-add')).toBeDisabled();
+ await page.locator('#cg-profile-about-tab').click();
+ await expect(page.locator('#cg-profile-interests')).toContainText('กาแฟ');
+ await expect(page.locator('#cg-profile-photos')).toBeHidden();
+ await page.locator('#cg-profile-edit').click();
+ await expect(page.locator('#profile-form')).toBeVisible();
+ await page.locator('#profile-form input[name=name]').fill('นัทแก้ไข');
+ await page.route('**/api/social/profile',r=>r.fulfill({json:{profile:{user_id:'me',name:'นัทแก้ไข',gender:'ไม่ระบุ',bio:'ชอบทำความรู้จักเพื่อนใหม่',interests:'กาแฟ, เทคโนโลยี',discovery_visible:0}}}));
+ await page.locator('#profile-form button[type=submit]').click();
+ await expect(page.locator('#cg-profile-name')).toHaveText('นัทแก้ไข');
+ await expect(page.locator('#cg-profile-photos-tab')).toHaveAttribute('aria-pressed','true');
+ expect(writes.some(body=>body?.action==='edit'&&body?.name==='นัทแก้ไข')).toBe(true);
+ await page.locator('#cg-profile-menu').click();
+ await expect(page.locator('#public-profile-settings')).toBeVisible();
+ await expect(page.locator('#direct-contact-toggle')).toBeVisible();
+ await expect(page.locator('#blocked-list')).toBeVisible();
+ await expect(page.locator('#public-profile-settings a[href="/account.html"]')).toBeVisible();
+ await page.locator('#public-profile-settings [data-cg-profile-home]').click();
+ await expect(page.locator('#public-profile-home')).toBeVisible();
+ await page.locator('#view-own-profile').click();
+ await expect(page.locator('.cg-member-profile')).toBeVisible();
+ await expect(page.locator('#cg-member-photos')).toBeVisible();
+ await page.locator('[data-cg-member-tab=about]').click();
+ await expect(page.locator('#cg-member-about')).toBeVisible();
+ await page.locator('.cg-member-profile [data-close-profile]').click();
+ await page.setViewportSize({width:320,height:760});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
  await page.locator('#primary-nav [data-tab=chat]').click();
  await page.locator('[data-chat="friend-1"]').click();
  await expect(page.locator('#thread .messages')).toContainText('สวัสดี');
@@ -519,4 +684,63 @@ test('approved public text-social shell shows the usable features without reques
  await expect(page.locator('#thread input[name=body]')).toBeEnabled();
  expect(requests.filter(p=>['/api/social/gallery','/api/social/ratings','/api/social/media/appeals','/api/social/verification','/api/social/chat-assets','/api/social/upload-quotas','/api/social/moderation/capabilities'].includes(p))).toEqual([]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('public profile gallery adds phone photos, shows moderation status, selects and removes through isolated APIs',async({page})=>{
+  const {ONE_PIXEL_PNG}=await import('../test/helpers/image.js');
+  // A fully decodable baseline JPEG, not the structural sanitizer fixture.
+  const validJpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAYABgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAMH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AgQGtqgAAAAAP/9k=','base64');
+  const requests=[];
+  let photos=[];
+  // Inspect the actual fetch body at its browser boundary too. WebKit's
+  // network interception may omit binary POST data even when the request has it.
+  await page.addInitScript(()=>{
+    const original=window.fetch.bind(window);
+    window.fetch=async (input,init)=>{
+      if(String(input)==='/api/social/public-gallery'&&init?.headers?.['content-type']==='image/jpeg'){
+        const body=init.body instanceof ArrayBuffer?new Uint8Array(init.body):new Uint8Array(await init.body.arrayBuffer());
+        window.__galleryUploadEvidence={size:body.byteLength,magic:[...body.slice(0,3)]};
+      }
+      return original(input,init);
+    };
+  });
+  const core={...config,publicSocialCore:true,profileGalleryEnabled:true,friendRequestsEnabled:true,ratingsEnabled:false,mediaUploadEnabled:false,moderationToolsEnabled:true,adminAccessStandaloneEnabled:true,onlineStatusEnabled:false};
+  await page.route('**/api/social/config',r=>r.fulfill({json:core}));
+  await page.route('**/api/social/relationships',r=>r.fulfill({json:{relationships:[]}}));
+  await page.route('**/api/social/public-gallery**',async r=>{
+    const req=r.request(),url=new URL(req.url());requests.push(req.method()+' '+url.pathname);
+    if(url.pathname.includes('/media/'))return r.fulfill({contentType:'image/jpeg',body:validJpeg});
+    if(req.method()==='GET')return r.fulfill({json:{photos,limit:12}});
+    if(req.headers()['content-type']==='image/jpeg'){
+      const payload=req.postDataBuffer();if(payload){expect(payload.byteLength).toBeLessThanOrEqual(512*1024);expect([...payload.subarray(0,3)]).toEqual([255,216,255]);}
+      expect(req.headers()['idempotency-key']).toBeTruthy();
+      photos=[{id:'p1',review_status:'pending',selected:false}];return r.fulfill({status:201,json:{id:'p1',reviewStatus:'pending'}});
+    }
+    const b=req.postDataJSON();if(b.action==='select')photos=photos.map(p=>({...p,selected:p.id===b.id}));
+    if(b.action==='delete')photos=photos.filter(p=>p.id!==b.id);
+    return r.fulfill({json:{ok:true}});
+  });
+  await page.goto('/app/?tab=profile');
+  await expect(page.locator('#cg-photo-add')).toBeEnabled();
+  await page.locator('#cg-photo-add').click();await expect(page.locator('#cg-profile-upload-dialog')).toBeVisible();
+  await page.locator('#cg-profile-files').setInputFiles({name:'phone.png',mimeType:'image/png',buffer:Buffer.from(ONE_PIXEL_PNG)});
+  await expect(page.locator('#cg-upload-submit')).toBeEnabled();await expect(page.locator('#cg-upload-previews img')).toHaveCount(1);
+  await page.locator('#cg-upload-submit').click();await expect(page.locator('#cg-profile-upload-dialog')).toBeHidden();
+  const sent=await page.evaluate(()=>window.__galleryUploadEvidence);
+  expect(sent?.size).toBeGreaterThan(0);expect(sent.size).toBeLessThanOrEqual(512*1024);expect(sent.magic).toEqual([255,216,255]);
+  await expect(page.locator('#cg-profile-gallery')).toContainText('รอผู้ดูแลตรวจสอบ');await expect(page.locator('#cg-profile-gallery img')).toHaveCount(0);
+  await page.locator('[data-cg-photo="p1"]').click();await expect(page.locator('[data-cg-photo-action="select"]')).toBeDisabled();
+  await page.locator('[data-cg-photo-close]').click();
+  photos=[{id:'p1',review_status:'released',selected:false}];
+  await page.locator('#primary-nav [data-tab=near]').click();await page.locator('#primary-nav [data-tab=profile]').click();
+  await expect(page.locator('#cg-profile-gallery img')).toHaveCount(1);
+  await expect.poll(()=>page.locator('#cg-profile-gallery img').evaluate(img=>img.complete&&img.naturalWidth)).toBe(24);
+  await page.locator('[data-cg-photo="p1"]').click();
+  await page.locator('[data-cg-photo-action="select"]').click();
+  await expect(page.locator('#cg-profile-avatar img')).toHaveCount(1);
+  await expect.poll(()=>page.locator('#cg-profile-avatar img').evaluate(img=>img.complete&&img.naturalWidth)).toBe(24);
+  await page.locator('[data-cg-photo="p1"]').click();page.once('dialog',d=>d.accept());await page.locator('[data-cg-photo-action="delete"]').click();
+  await expect(page.locator('#cg-profile-gallery [data-cg-photo]')).toHaveCount(0);
+  expect(requests).toContain('POST /api/social/public-gallery');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });

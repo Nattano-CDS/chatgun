@@ -45,4 +45,9 @@ jobs:
           CHATGUN_RELEASE_MODE: public-21plus-account
           CF_PAGES_BRANCH: main
       - run: npx playwright test --config=playwright.full-system-local.config.js --grep 'private account-only'
+      - name: Build exact reviewed public gallery and verify identity minimization
+        run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: public-21plus-profile-gallery
       # No Cloudflare credentials, remote fixtures, provider calls or deployment steps.
+
