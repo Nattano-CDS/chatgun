@@ -87,3 +87,52 @@ for(const width of[390,768,1440])test(`non-owner fixture account settings, sessi
  await page.locator('#delete-start').click();await expect(page.locator('#delete-confirm')).toBeVisible();await page.locator('#delete-phrase').fill('ลบบัญชีถาวร');await page.locator('#delete-confirm button').click();await expect(page.getByRole('heading',{name:cloud?.deletionMedia?.some(m=>m.width===width)?'ปิดบัญชีและเริ่มลบข้อมูลแล้ว':'ลบบัญชีแล้ว',exact:true})).toBeVisible();expect((await context.request.get('/api/auth/me')).status()).toBe(401);expect((await context.request.get('/api/social/profile')).status()).toBe(401);await page.screenshot({path:dir+'/non-owner-fixture-deletion-'+width+'.png'});
  }finally{await context.close();}
 });
+
+// Account-only UI: synthetic local API responses; never run on a remote fixture
+// or open a real provider consent screen. Server behavior is covered separately
+// by the schema-21 public-account-only unit/integration tests.
+for(const width of [390,1280]) test(`private account-only onboarding and profile edit ${width}`,async({browser})=>{
+  test.skip(Boolean(cloud),'Local browser test only');
+  const ctx=await browser.newContext({baseURL:origin,ignoreHTTPSErrors:true,viewport:{width,height:844}});
+  const page=await ctx.newPage(),errors=[],unexpected=[],submitted=[];
+  let name='Synthetic Account',creating=true;
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+    await page.route('**/*',async route=>{
+      const url=new URL(route.request().url());
+      if(url.origin!==origin){await route.abort();return;}
+      if(!url.pathname.startsWith('/api/')){await route.continue();return;}
+      const path=url.pathname,method=route.request().method();
+      const json=body=>route.fulfill({json:body,status:200});
+      if(path==='/api/social/config')return json({socialAppEnabled:true,adultOnboardingEnabled:true,publicAccountOnly:true});
+      if(path==='/api/auth/me')return json({user:{id:'synthetic',displayName:name},nextPath:creating?'/app/?onboarding=1':'/app/',acceptanceRequired:false});
+      if(path==='/api/social/profile'&&method==='GET')return json({profile:{user_id:'synthetic',name}});
+      if(path==='/api/social/onboarding/member'&&method==='POST'){
+        const body=route.request().postDataJSON();submitted.push(body);
+        name=body.name;creating=false;return json({profile:{user_id:'synthetic',name}});
+      }
+      if(path==='/api/social/profile'&&method==='POST'){
+        const body=route.request().postDataJSON();submitted.push(body);
+        name=body.name;return json({profile:{user_id:'synthetic',name}});
+      }
+      unexpected.push(method+' '+path);await route.fulfill({status:404,json:{code:'feature_disabled'}});
+    });
+    await page.goto('/app/?onboarding=1');
+    const form=page.locator('#public-profile-form');
+    await expect(form).toBeVisible();
+    await expect(form.locator('input')).toHaveCount(1);
+    await expect(page.locator('#social-view')).toBeHidden();
+    await expect(page.locator('.sidebar')).toBeHidden();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await form.locator('input[name=name]').fill('Private Member');
+    await form.locator('button[type=submit]').click();
+    await page.waitForURL(origin+'/app/');
+    await expect(page.locator('#public-account-title')).toHaveText('บัญชี ChatGun ของคุณ');
+    await form.locator('input[name=name]').fill('Updated Name');
+    await form.locator('button[type=submit]').click();
+    await expect(page.locator('#public-profile-status')).toHaveText('บันทึกชื่อที่แสดงแล้ว');
+    expect(submitted).toEqual([{name:'Private Member'},{action:'edit',name:'Updated Name'}]);
+    expect(unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+  }finally{await ctx.close();}
+});

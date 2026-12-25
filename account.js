@@ -175,7 +175,11 @@ fetch("/api/auth/me", { credentials: "same-origin" })
     fetch("/api/social/config", { credentials: "same-origin" })
       .then((response) => response.ok ? response.json() : null)
       .then((config) => {
-        if (config?.socialAppEnabled && account.nextPath === "/app/" && account.ageSafetyReviewRequired !== true) document.getElementById("open-social").hidden = false;
+        if (config?.socialAppEnabled && account.nextPath === "/app/" && account.ageSafetyReviewRequired !== true) {
+          const link = document.getElementById("open-social");
+          link.hidden = false;
+          if (config.publicAccountOnly) link.textContent = "จัดการโปรไฟล์ส่วนตัว";
+        }
         document.getElementById('account-appeals-link').hidden = !config?.accountModerationEnabled || account.ageSafetyReviewRequired === true;
         if(config?.moderationToolsEnabled)fetch('/api/social/moderation/capabilities',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(c=>{document.getElementById('account-moderation-link').hidden=!(c?.canReviewReports||c?.canReviewMedia);}).catch(()=>{});
       })

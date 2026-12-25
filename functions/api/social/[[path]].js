@@ -5,6 +5,7 @@ import { getSession, hasRecentAuthentication, rateLimit, requireCsrf, unixTime }
 import { RequestError, failure, json, readJson, requireSameOrigin } from "../../_lib/http.js";
 import { sanitizeImage } from "../../_lib/image.js";
 import { acceptanceFlowEnabled, currentAcceptance } from "../../_lib/acceptance.js";
+import { publicAccountOnlyMode, publicRegistrationEnabled } from "../../_lib/admission-screen.js";
 import { selfDeclaredAdult } from "../../_lib/age.js";
 import { requireCloudflareAdminAccess } from "../../_lib/cloudflare-admin-access.js";
 import { standaloneAdminEnabled, adminAccessContext, getAdminAccessSession, startAdminAccessSession, adminCsrfValid, logAdminAccessFailure } from '../../_lib/cloudflare-admin-session.js';
@@ -282,6 +283,10 @@ async function requireProfile(db, userId) {
   return profile;
 }
 
+function accountOnlyProfile(profile) {
+  return profile ? { user_id: profile.user_id, name: profile.name } : null;
+}
+
 function visibleProfile(profile, own) {
   if (own) return profile;
   const {
@@ -351,22 +356,24 @@ function privateDistance(metres) {
 async function config(env) {
   const socialAppEnabled = enabled(env.SOCIAL_APP_ENABLED);
   const adultOnboardingEnabled = socialAppEnabled && enabled(env.ADULT_ONBOARDING_ENABLED);
+  const accountOnly = publicAccountOnlyMode(env);
   return json({
+    ...(accountOnly ? { publicAccountOnly: true } : {}),
     socialAppEnabled,
     adultOnboardingEnabled,
     ageAssuranceModel: adultOnboardingEnabled ? "post_oauth_self_declaration_without_date_of_birth" : null,
     adultNoticeVersion: adultOnboardingEnabled ? String(env.ADULT_NOTICE_VERSION || "") || null : null,
-    publicDiscoveryEnabled: enabled(env.PUBLIC_DISCOVERY_ENABLED),
-    friendRequestsEnabled: socialAppEnabled && enabled(env.FRIEND_REQUESTS_ENABLED),
-    messagingEnabled: enabled(env.MESSAGING_ENABLED),
-    mediaUploadEnabled: enabled(env.MEDIA_UPLOAD_ENABLED),
+    publicDiscoveryEnabled: !accountOnly && enabled(env.PUBLIC_DISCOVERY_ENABLED),
+    friendRequestsEnabled: socialAppEnabled && !accountOnly && enabled(env.FRIEND_REQUESTS_ENABLED),
+    messagingEnabled: !accountOnly && enabled(env.MESSAGING_ENABLED),
+    mediaUploadEnabled: !accountOnly && enabled(env.MEDIA_UPLOAD_ENABLED),
     mediaQuarantineEnabled: enabled(env.MEDIA_QUARANTINE_ENABLED),
-    ratingsEnabled: enabled(env.RATINGS_ENABLED),
-    identityVerificationEnabled: enabled(env.IDENTITY_VERIFICATION_ENABLED),
-    sensitiveContentEnabled: enabled(env.SENSITIVE_CONTENT_ENABLED),
+    ratingsEnabled: !accountOnly && enabled(env.RATINGS_ENABLED),
+    identityVerificationEnabled: !accountOnly && enabled(env.IDENTITY_VERIFICATION_ENABLED),
+    sensitiveContentEnabled: !accountOnly && enabled(env.SENSITIVE_CONTENT_ENABLED),
     demoModeEnabled: false,
     demoAutoStartEnabled: false,
-    onlineStatusEnabled: socialAppEnabled && enabled(env.PRESENCE_ENABLED),
+    onlineStatusEnabled: socialAppEnabled && !accountOnly && enabled(env.PRESENCE_ENABLED),
     moderationToolsEnabled: socialAppEnabled && enabled(env.MODERATION_TOOLS_ENABLED),
     alwaysOnPrivateUat: socialAppEnabled && env.UAT_ACCESS_MODE === "always-on-until-explicit-close",
     participantAccess: socialAppEnabled && env.UAT_ACCESS_MODE === "always-on-until-explicit-close" ? "24x7-until-explicit-close" : null,
@@ -428,6 +435,10 @@ async function memberOnboarding(request, env) {
     : null;
   const resumableExistingAccount = acceptanceFlowEnabled(env)
     && session.account_state === "pending_onboarding" && !betaEnrollment;
+  const accountOnly = publicAccountOnlyMode(env);
+  if (accountOnly && !publicRegistrationEnabled(env) && !resumableExistingAccount) {
+    throw new SocialError("registration_closed", "ขณะนี้ยังไม่เปิดรับสมัครบัญชีใหม่", 403);
+  }
   if (!enabled(env.NEW_ACCOUNT_REGISTRATION_ENABLED)
     && betaEnrollment?.status !== "pending_age" && !resumableExistingAccount) {
     throw new SocialError("registration_closed", "ขณะนี้ยังไม่เปิดรับสมัครบัญชีใหม่", 403);
@@ -438,9 +449,9 @@ async function memberOnboarding(request, env) {
   await limited(env, "adult_onboarding_user_hour", session.user_id, 5, 3600);
   const body = await readJson(request);
   const name = cleanText(body.name || session.display_name, 50, { required: true });
-  const gender = ALLOWED_GENDERS.has(body.gender) ? body.gender : "ไม่ระบุ";
-  const bio = cleanText(body.bio, 250);
-  const interests = cleanText(body.interests, 100);
+  const gender = !accountOnly && ALLOWED_GENDERS.has(body.gender) ? body.gender : "ไม่ระบุ";
+  const bio = accountOnly ? "" : cleanText(body.bio, 250);
+  const interests = accountOnly ? "" : cleanText(body.interests, 100);
   const timestamp = unixTime();
   const noticeVersion = String(env.ADULT_NOTICE_VERSION || "");
   let assurance;
@@ -478,9 +489,9 @@ async function memberOnboarding(request, env) {
       ON CONFLICT(user_id) DO UPDATE SET
         age_assurance_id = excluded.age_assurance_id,
         name = excluded.name,
-        gender = excluded.gender,
-        bio = excluded.bio,
-        interests = excluded.interests,
+        gender = ${accountOnly ? "member_profiles.gender" : "excluded.gender"},
+        bio = ${accountOnly ? "member_profiles.bio" : "excluded.bio"},
+        interests = ${accountOnly ? "member_profiles.interests" : "excluded.interests"},
         updated_at = excluded.updated_at
     `).bind(session.user_id, assurance.id, name, gender, bio, interests, timestamp, timestamp),
     env.DB.prepare(`
@@ -492,13 +503,17 @@ async function memberOnboarding(request, env) {
       WHERE id = ? AND status = 'active' AND account_state = 'pending_onboarding'
     `).bind(timestamp, session.user_id),
   ]);
-  return json({ profile: await profileFor(env.DB, session.user_id) }, 201);
+  const created = await profileFor(env.DB, session.user_id);
+  return json({ profile: accountOnly ? accountOnlyProfile(created) : created }, 201);
 }
 
 async function getProfile(request, env) {
   capability(env, "SOCIAL_APP_ENABLED");
   const session = await authenticated(request, env);
   const target = new URL(request.url).searchParams.get("user") || session.user_id;
+  if (publicAccountOnlyMode(env) && target !== session.user_id) {
+    throw new SocialError("not_found", "ไม่พบโปรไฟล์", 404);
+  }
   if (target !== session.user_id) {
     await requireBetaTarget(env,target);
     await requireProfile(env.DB,session.user_id);
@@ -516,6 +531,7 @@ async function getProfile(request, env) {
   }
   const profile = await profileFor(env.DB, target);
   if (!profile) throw new SocialError("not_found", "ไม่พบโปรไฟล์", 404);
+  if (publicAccountOnlyMode(env)) return json({ profile: accountOnlyProfile(profile) });
   if (target !== session.user_id) profile.selected_photo_id=await publicPortrait(env.DB,profile.selected_photo_id,target);
   profile.is_online=enabled(env.PRESENCE_ENABLED)?(await safeOnlineStatuses(env,session.user_id,[target]))[target]:false;
   return json({ profile: visibleProfile(profile, target === session.user_id) });
@@ -528,6 +544,10 @@ async function updateProfile(request, env) {
   await limited(env, "profile_write_user_hour", session.user_id, 30, 3600);
   const body = await readJson(request);
   const timestamp = unixTime();
+  const accountOnly = publicAccountOnlyMode(env);
+  if (accountOnly && !["edit", "hide"].includes(body.action)) {
+    throw new SocialError("feature_disabled", "ฟีเจอร์นี้ยังไม่เปิดใช้งาน", 404);
+  }
   if (body.action === "hide") {
     await env.DB.prepare(`
       UPDATE member_profiles SET discovery_visible = 0, latitude = NULL, longitude = NULL,
@@ -541,10 +561,12 @@ async function updateProfile(request, env) {
     const name = cleanText(body.name, 50, { required: true });
     const gender = ALLOWED_GENDERS.has(body.gender) ? body.gender : "ไม่ระบุ";
     const current = await profileFor(env.DB, session.user_id);
-    const statements = [env.DB.prepare(`
-      UPDATE member_profiles SET name = ?, gender = ?, bio = ?, interests = ?, updated_at = ?
-      WHERE user_id = ?
-    `).bind(name, gender, cleanText(body.bio, 250), cleanText(body.interests, 100), timestamp, session.user_id)];
+    const statements = [accountOnly
+      ? env.DB.prepare("UPDATE member_profiles SET name = ?, updated_at = ? WHERE user_id = ?").bind(name, timestamp, session.user_id)
+      : env.DB.prepare(`
+        UPDATE member_profiles SET name = ?, gender = ?, bio = ?, interests = ?, updated_at = ?
+        WHERE user_id = ?
+      `).bind(name, gender, cleanText(body.bio, 250), cleanText(body.interests, 100), timestamp, session.user_id)];
     if (current.name !== name) {
       const evidence = await env.DB.prepare(`
         SELECT v.id_media_id, v.selfie_media_id, idm.object_key id_key, selfie.object_key selfie_key
@@ -572,7 +594,8 @@ async function updateProfile(request, env) {
   } else {
     throw new SocialError("invalid_action", "คำขอไม่ถูกต้อง");
   }
-  return json({ profile: await profileFor(env.DB, session.user_id) });
+  const updated = await profileFor(env.DB, session.user_id);
+  return json({ profile: accountOnly ? accountOnlyProfile(updated) : updated });
 }
 
 async function discovery(request, env) {
@@ -2413,6 +2436,14 @@ export async function onRequest({ request, env }) {
     if (!env.DB) throw new Error("missing_db_binding");
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/api/social/config") return config(env);
+    // Defense in depth: the account-only release must never expose other member
+    // surfaces, including historical records, even if a legacy feature flag is true.
+    // Existing authenticated moderation routes and account appeals retain their
+    // own RBAC and safety checks.
+    if (publicAccountOnlyMode(env) && !path.startsWith("/api/social/moderation/") &&
+      !["/api/social/profile", "/api/social/onboarding/member", "/api/social/onboarding/adult", "/api/social/account-appeals"].includes(path)) {
+      return failure("ฟีเจอร์นี้ยังไม่เปิดใช้งาน", 404, "feature_disabled");
+    }
     if (path === '/api/social/moderation/access' && ['GET','POST'].includes(request.method)) return await adminAccessLogin(request,env);
     if (path === '/api/social/online' && ['GET','POST'].includes(request.method)) return await onlinePresence(request,env);
     if (path === '/api/social/conversations' && request.method === 'GET') return await conversations(request,env);

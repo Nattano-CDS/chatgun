@@ -17,7 +17,7 @@
       "facebook": "deferred; linked to PiggyPrice business portfolio; business verification outstanding; excluded from allowlist"
     },
     "genuineProviderSmokeTests": false,
-    "profileDataMinimizationVerified": false,
+    "profileDataMinimizationVerified": "local schema-21 integration PASS: only display name saved/returned, old values preserved, other account data and legacy endpoints blocked; exact CI + real-production checks pending",
     "productionRetentionAndIncidentResponseVerified": false,
     "fullExactCommitCI": false
   },
@@ -46,7 +46,12 @@
     "RATINGS_ENABLED": "false",
     "SENSITIVE_CONTENT_ENABLED": "false",
     "IDENTITY_VERIFICATION_ENABLED": "false",
-    "DEMO_MODE_ENABLED": "false"
+    "DEMO_MODE_ENABLED": "false",
+    "BETA_ENROLLMENT_REQUIRED": "false"
   },
-  "preserve": "all other production variables, encrypted bindings, D1 schema 21, R2, Cloudflare Access, automatic deployment pause; do not apply from this file; PiggyPrice application and credentials remain unchanged"
+  "preserve": "all other production variables, encrypted bindings, D1 schema 21, R2, Cloudflare Access, automatic deployment pause; do not apply from this file; PiggyPrice application and credentials remain unchanged",
+  "stagedActivation": {
+    "stage1": "approved public policy build, exact SHA and closed signup; LINE/Google existing-owner smoke tests only",
+    "stage2": "after actual consent callback, profile, policy and rollback validation, explicitly open public signup; disable immediately on failure"
+  }
 }

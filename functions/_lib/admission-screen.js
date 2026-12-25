@@ -23,6 +23,12 @@ export function adultNoticeMinimumAge(version) {
   return /(?:^|[-_])21(?:plus|[-_]plus)(?:[-_]|$)/iu.test(String(version || '')) ? 21 : 18;
 }
 
+// A distinct public account-only release is independent of the signup switch.
+// Closing registration must not reopen legacy social/profile features.
+export function publicAccountOnlyMode(env) {
+  return environment(env) === 'production' && /^adult-public-21plus-/iu.test(String(env.ADULT_NOTICE_VERSION || '').trim());
+}
+
 export function publicRegistrationEnabled(env) {
   if (!enabled(env.NEW_ACCOUNT_REGISTRATION_ENABLED)) return false;
   if (enabled(env.UAT_PRIVATE_COHORT_REQUIRED)) return false;
@@ -37,7 +43,7 @@ export function publicRegistrationEnabled(env) {
   // changing the age-notice label cannot authorize old owner-pilot terms.
   // Invitation-based admission must be switched off for the public phase;
   // otherwise a legacy invite could avoid the public age-declaration step.
-  if (enabled(env.BETA_INVITATION_REGISTRATION_ENABLED)) return false;
+  if (enabled(env.BETA_INVITATION_REGISTRATION_ENABLED) || enabled(env.BETA_ENROLLMENT_REQUIRED)) return false;
   return /^adult-public-21plus-[a-z0-9][a-z0-9.-]*$/iu.test(versions.adultNotice)
     && /^terms-public-[a-z0-9][a-z0-9.-]*$/iu.test(versions.terms)
     && /^privacy-public-[a-z0-9][a-z0-9.-]*$/iu.test(versions.privacy)

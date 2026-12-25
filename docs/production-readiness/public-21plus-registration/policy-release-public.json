@@ -1,0 +1,23 @@
+{
+  "scope": "public-21plus-line-google-account-only",
+  "ownerApproved": false,
+  "qualifiedReviewConfirmedByOwner": false,
+  "retentionAndIncidentResponseConfirmedByOwner": false,
+  "confirmationSource": null,
+  "effectiveDate": null,
+  "timezone": "Asia/Bangkok",
+  "versions": {
+    "adultNotice": "adult-public-21plus-v1",
+    "terms": "terms-public-v1",
+    "privacy": "privacy-public-v1",
+    "beta": "beta-public-21plus-v1",
+    "deletion": "deletion-public-v1"
+  },
+  "files": {
+    "beta-notice.html": "f008f65f501e35f76fdf6ca91944997fc46dde4d5d37a576f7a5e4b3050394c6",
+    "terms.html": "55b7fda984f371df981731e7cd0eadb31d5443eceeab58b6907bb034ef5586b8",
+    "privacy.html": "34795a0a013217f4369be78d6c1394fd5b8d1b7fc664f2190cfc8e517f06715c",
+    "data-deletion.html": "3644bf01e5485a6f7e6bf15a981825f4bc09f5b2fa61f4a0d36b1eb397ed4104"
+  },
+  "note": "Draft review receipt. No public publication or activation authorization has been recorded; proposed text assumes verified operational controls."
+}

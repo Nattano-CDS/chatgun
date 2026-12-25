@@ -8,6 +8,11 @@
 - New public registration must not coexist with legacy invitation admission. Existing users and their data are retained; they may need to accept the new approved notice/terms/privacy. Review the impact on unused invitations before activation.
 - Keep Production D1 migration 21, the existing D1/R2 bindings, administration protection and automatic Production deployments paused. Do not modify UAT.
 
+## Exact documents and release guard
+- The four deliverable candidate pages are under [policies/](./policies/): [21+ notice](./policies/beta-notice.html), [terms](./policies/terms.html), [privacy](./policies/privacy.html), [deletion](./policies/data-deletion.html). The descriptions below are review notes, superseded by those exact HTML files where details differ.
+- The candidate file hashes and unapproved status are recorded separately in [policy-release-public.json](./policy-release-public.json). The new `public-21plus-account` build mode checks exact hashes, public-only scope, actual owner and qualified review confirmation, retention/incident response and effective date. It does not copy or relabel the approved owner-pilot receipt.
+- [Launch and verification plan](./LAUNCH.md) describes the staged Production-only activation. Do not enable registration before the closed-gate provider smoke tests and all required review/evidence.
+
 ## Proposed public notice (Thai)
 **คำชี้แจง ChatGun สำหรับผู้ใช้อายุ 21 ปีขึ้นไป — ร่างเพื่อทบทวน**
 ChatGun เปิดให้ผู้มีอายุ 21 ปีบริบูรณ์ขึ้นไปสมัครและเข้าสู่บัญชีผ่าน LINE หรือ Google เมื่อเปิดระยะนี้ ผู้สมัครต้องกดยืนยันอายุด้วยตนเองก่อนสร้างบัญชีและยอมรับข้อกำหนดการใช้บริการและรับทราบนโยบายความเป็นส่วนตัวฉบับปัจจุบัน การยืนยันด้วยตนเองไม่ใช่การตรวจอายุโดยอิสระ ระบบบันทึกคำประกาศ รุ่นเอกสาร และเวลา ไม่เก็บวันเกิดในขั้นตอนสมัคร ห้ามผู้ที่มีอายุต่ำกว่า 21 ปีสมัครหรือใช้งาน หากระบบตรวจพบข้อสงสัยเกี่ยวกับอายุ อาจจำกัดบัญชีและขอทบทวนสิทธิ์ตามขั้นตอนที่กำหนด โดยไม่ปลดสถานะจำกัดบัญชีโดยอัตโนมัติด้วยการกดยืนยันซ้ำ
@@ -25,7 +30,7 @@ ChatGun เปิดให้ผู้มีอายุ 21 ปีบริบ�
 - ChatGun รับรหัสบัญชีจากผู้ให้บริการ ชื่อ รูปโปรไฟล์ และอีเมลเท่าที่สิทธิ์ที่อนุมัติอนุญาต Google ขอ openid, email และ profile; LINE ขอ openid และ profile โดยไม่ขออีเมล ไม่ใช้ข้อมูลอีเมลที่ไม่ได้รับการยืนยันในการเชื่อมบัญชีอัตโนมัติ
 - ข้อมูลการยืนยันอายุ รุ่นเอกสาร เวลายอมรับ บัญชีและโปรไฟล์ ข้อมูลเซสชัน/CSRF ในรูปแบบแฮช กระบวนการ OAuth ตัวระบุเครือข่ายในรูปแบบแฮช และข้อมูลจำกัดคำขอ ใช้เพื่อให้บริการบัญชี ป้องกันการเข้าถึงที่ไม่ได้รับอนุญาต และรองรับการจัดการบัญชี ระบบ Turnstile ของ Cloudflare ใช้เพื่อตรวจสอบความปลอดภัย
 - การจัดการข้อมูลโดย Google, LINE และ Cloudflare เป็นไปตามการกำหนดค่าที่ตรวจสอบแล้ว และอาจมีการประมวลผลข้ามประเทศ ไม่อ้างว่าข้อมูลทั้งหมดอยู่ในประเทศไทย
-- การสมัครระยะนี้ไม่เก็บวันเกิด การเก็บข้อมูลที่อาจเผยข้อมูลอ่อนไหว เช่น ตัวเลือกเพศ/รสนิยมและข้อความประวัติส่วนตัว ต้องจำกัดให้จำเป็นโดยมีการทบทวนเฉพาะก่อนเปิดทั่วไป [ต้องกำหนดรายละเอียด/ปรับแบบฟอร์มและ API หากจำเป็น]
+- การสมัครระยะนี้ไม่เก็บวันเกิด แบบฟอร์มและ API ระยะบัญชีส่วนตัวรับเฉพาะชื่อที่แสดง ไม่เก็บข้อมูลเพศ/รสนิยม ประวัติหรือความสนใจจากการสมัครใหม่ และไม่แก้ไขข้อมูลเดิมโดยพลการ ข้อมูลสมาชิกอื่นและฟีเจอร์สังคมถูกปิดฝั่งเซิร์ฟเวอร์
 - ไม่เปิดโหมดที่ทำให้ผู้ใช้คนอื่นค้นพบโปรไฟล์ แชท อัปโหลดรูป แสดงตำแหน่งหรือสถานะออนไลน์ในระยะนี้ การดำเนินงานเกี่ยวกับการเก็บรักษาข้อมูล การลบ สำรองข้อมูล สิทธิของเจ้าของข้อมูล และช่องทางร้องเรียนต้องตรวจสอบและเติมรายละเอียดจริงก่อนประกาศใช้ [รอทบทวน]
 - Email/SMS OTP, advertising tracking, sensitive content and additional public social features are outside this activation scope.
 
@@ -39,7 +44,7 @@ ChatGun เปิดให้ผู้มีอายุ 21 ปีบริบ�
 - LINE existing login stays enabled. Verify actual LINE and Google callbacks and identity linking with consenting owner/test users, not production users' credentials. Never fabricate successful real-provider tests.
 - Synthetic D1 schema-21 focused auth/regression tests passed locally (39 tests), including all three provider callback mocks with refusal without 21+ declaration, acceptance pending after valid declaration, no Facebook/LINE email collection, prior-policy rejection and invitation exclusion. This is not real provider E2E. The previous candidate SHA 8c75fd6998b503390120c61a0c9c5cd50043e9ed also passed all nine reported GitHub CI checks; re-run required workflows on any new candidate SHA.
 - Before public activation: verify owner/qualified review of exact new policy documents, effective date, lawful handling of profile options, account deletion/retention & incident response capacity; release an independently tested public-policy artifact; validate the public flag sequence and rollback.
-- Keep production social features closed and run security, desktop/mobile, all provider and registration smoke tests. If any provider is not ready, do not falsely advertise it.
+- Keep production social features closed and run security, desktop/mobile, enabled provider and registration smoke tests. The new account-only UI and server guards passed focused local integration/security tests (60 total including the draft policy guard); the actual remote browser and provider flows remain separate checks. The full browser regression now includes 390px and 1280px account-only UI cases. If any provider is not ready, do not falsely advertise it.
 - Production is currently unchanged (LINE-only, invitation admission, public registration false). Google OAuth project publication is separately complete; website feature flags, Production D1/R2 data, and Cloudflare deployments have not changed.
 
 ## Read-only proposed activation flags (NOT TO APPLY)
