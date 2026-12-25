@@ -19,7 +19,7 @@ writeFileSync(resolve(output,".chatgun-public-build"),"generated-public-assets\n
 for (const file of readdirSync(".", { withFileTypes: true })) {
   if (file.isFile() && !file.name.startsWith('playwright.') && (/\.(html|css|js|svg|ico|png|webp)$/u.test(file.name) || ["_headers", "_redirects", "_routes.json"].includes(file.name))) copyFileSync(file.name, resolve(output, file.name));
 }
-for (const directory of ["app", "assets"]) cpSync(directory, resolve(output, directory), { recursive: true, filter: source => !/\/(?:assets\/demo|app\/(?:demo-(?:network|gallery|bootstrap)|retire-demo)\.js)(?:\/|$)/u.test(source) });
+for (const directory of ["app", "assets"]) cpSync(directory, resolve(output, directory), { recursive: true, filter: source => !/(?:^|\/)(?:assets\/demo|app\/(?:demo-(?:network|gallery|bootstrap)|retire-demo)\.js)(?:\/|$)/u.test(source) });
 // Explicit, static-only public release mode for an exhausted/unavailable Functions API.
 // It never enables a real account, seeds a profile, or invents an API response.
 const releaseMode=process.env.CHATGUN_RELEASE_MODE||'default';
