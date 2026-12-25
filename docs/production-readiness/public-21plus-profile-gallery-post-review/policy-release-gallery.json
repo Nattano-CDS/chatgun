@@ -1,12 +1,12 @@
 {
   "scope": "public-21plus-line-google-text-social-general-profile-gallery-post-review",
-  "ownerApproved": false,
-  "qualifiedReviewConfirmedByOwner": false,
-  "manualMediaReviewAndRetentionConfirmedByOwner": false,
+  "ownerApproved": true,
+  "qualifiedReviewConfirmedByOwner": true,
+  "manualMediaReviewAndRetentionConfirmedByOwner": true,
   "immediatePublicationConsentAndLegacyHoldApproved": true,
   "timezone": "Asia/Bangkok",
   "effectiveDate": "2026-12-25",
-  "confirmationSource": "Draft: owner requested immediate publication for eligible viewers for new uploads after notice; legacy pending uploads remain held. Exact revised policies have not yet been confirmed as reviewed. Production activation prohibited until confirmation.",
+  "confirmationSource": "On 2026-12-25 the owner confirmed the exact four policy pages at commit 0a91ff3e6d0d0fab1a6be9a5aa82a6fd27759835: ตรวจทานจริงแล้ว อนุมัติ และพร้อมดูแลเอง. Owner separately confirmed new immediate-publication uploads with advance notice; legacy pending uploads remain held. Owner approved one-time scoped Production deployment and token revocation. This is the owner's confirmation, not independent certification of legal compliance.",
   "versions": {
     "adultNotice": "adult-public-21plus-social-v1",
     "terms": "terms-public-social-gallery-v3",
