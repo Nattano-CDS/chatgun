@@ -222,7 +222,8 @@ test('standalone Access login needs no LINE/member cookie, retains RBAC/CSRF, an
     const capabilities = await (await call('capabilities')).json();
     assert.deepEqual({ manage: capabilities.canManageRoles, reports: capabilities.canReviewReports, media: capabilities.canReviewMedia },
       { manage: true, reports: false, media: false }, 'moderation_admin grants role management only');
-    assert.equal((await call('reports')).status, 400, 'Exceptional purpose is still mandatory');
+    response = await call('reports'); assert.equal(response.status, 403, 'Routine queue still requires fresh authentication even without a purpose');
+    assert.equal((await response.json()).code, 'admin_auth_evidence_missing');
     const reports = new Request(req('reports'), { headers: { 'cf-access-jwt-assertion': jwt, 'x-moderation-purpose': 'Inspect local fixture reports only' } });
     response = await adminRequest({ env, request: reports }); assert.equal(response.status, 403);
     assert.equal((await response.json()).code, 'admin_auth_evidence_missing', 'iat does not masquerade as fresh authentication');
@@ -237,6 +238,8 @@ test('standalone Access login needs no LINE/member cookie, retains RBAC/CSRF, an
     await db.prepare("INSERT INTO moderation_access_grants(id,user_id,role,grant_reason,granted_at,expires_at)VALUES('standalone-safety',?,'safety_admin','Separate local review fixture only',?,?)").bind(config.userId, now, now + 3600).run();
     assert.equal((await adminRequest({ env, request: freshReports })).status, 200,
       'private reports require the separate safety_admin role');
+    assert.equal((await adminRequest({env, request:req('reports', undefined, undefined, undefined, freshJwt)})).status, 200,
+      'authorized fresh reviewer can inspect a routine queue without typing a purpose');
     assert.equal((await call('overview')).status, 200, 'reviewer overview requires a separate review role');
     assert.equal((await db.prepare('SELECT COUNT(*) n FROM sessions').first()).n, 0);
     assert.equal((await db.prepare('SELECT COUNT(*) n FROM identities').first()).n, 0);
