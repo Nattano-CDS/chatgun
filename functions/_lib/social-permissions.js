@@ -1,7 +1,7 @@
 // SQL predicates are constants composed only with source-owned aliases, never input.
 export function eligibleSql(alias, publicCore = false) {
-  const terms=publicCore==='gallery-v2'?'terms-public-social-gallery-v2':'terms-public-social-v1';
-  const privacy=publicCore==='gallery-v2'?'privacy-public-social-gallery-v2':'privacy-public-social-v1';
+  const terms=publicCore==='gallery-v3'?'terms-public-social-gallery-v3':publicCore==='gallery-v2'?'terms-public-social-gallery-v2':'terms-public-social-v1';
+  const privacy=publicCore==='gallery-v3'?'privacy-public-social-gallery-v3':publicCore==='gallery-v2'?'privacy-public-social-gallery-v2':'privacy-public-social-v1';
   const current = publicCore ? ` AND EXISTS(SELECT 1 FROM account_acceptances sa WHERE sa.user_id=eu.id
     AND sa.adult_notice_version='adult-public-21plus-social-v1' AND sa.terms_version='${terms}'
     AND sa.privacy_version='${privacy}')

@@ -102,8 +102,9 @@ function galleryMediaUrl(id) {
   return `/api/social/media/${encodeURIComponent(id)}`;
 }
 function publicGalleryMediaUrl(id) { return "/api/social/public-gallery/media/"+encodeURIComponent(id); }
-async function sendPublicGalleryPhoto(blob,key){
+async function sendPublicGalleryPhoto(blob,key,immediate=false){
   const headers={"content-type":"image/jpeg","x-csrf-token":decodeURIComponent(cookie("__Host-cg_csrf")),"idempotency-key":key,accept:"application/json"};
+  if(immediate)headers['x-chatgun-gallery-publication']='immediate-v3';
   const res=await fetch("/api/social/public-gallery",{method:"POST",credentials:"same-origin",headers,body:await blob.arrayBuffer(),signal:AbortSignal.timeout(20000)});
   const payload=await res.json().catch(()=>({}));if(!res.ok)throw new Error(payload.message||payload.error||"อัปโหลดรูปไม่สำเร็จ");
   return payload;
@@ -1234,7 +1235,7 @@ let discoveryFilterTimer;
 document.addEventListener("click", async (event) => {
   const memberPhoto=event.target.closest("[data-cg-member-photo]");
   if(memberPhoto&&state.config.profileGalleryEnabled){
-    const p=state.personPhotos?.find(item=>item.id===memberPhoto.dataset.cgMemberPhoto&&item.review_status==='released');
+    const p=state.personPhotos?.find(item=>item.id===memberPhoto.dataset.cgMemberPhoto&&(item.displayable===true||item.review_status==='released'));
     if(p)publicProfileUi?.openViewer(p,state.selectedPerson?.user_id===currentActor());
     return;
   }
