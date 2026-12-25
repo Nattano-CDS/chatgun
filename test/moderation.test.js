@@ -257,7 +257,17 @@ test("routine admin queues and profile photos need no typed purpose; audit and e
     for(const path of ['media','reports','media-reports','appeals','audit'])assert.equal((await call(path)).status,200,path);
     assert.equal((await call('media',ordinary)).status,403);
     assert.equal((await call('media/routine-photo',ordinary)).status,403);
-    assert.equal((await call('media/routine-photo')).status,200);
+    const photo=await call('media/routine-photo');
+    assert.equal(photo.status,200);
+    assert.equal(photo.headers.get('cross-origin-resource-policy'),'same-origin');
+    assert.match(photo.headers.get('cache-control'),/private, no-store/);
+    assert.equal(photo.headers.get('content-type'),'image/png');
+    assert.deepEqual([...new Uint8Array(await photo.arrayBuffer())],[1,2,3,4]);
+    const external=request('/api/social/moderation/media/routine-photo',admin,{purpose:''});
+    for(const site of ['cross-site','same-site']){
+      const headers=new Headers(external.headers);headers.set('sec-fetch-site',site);
+      assert.equal((await onRequest({env,request:new Request(external,{headers})})).status,403);
+    }
     assert.equal((await call('media/routine-private')).status,400);
     assert.equal((await call('messages')).status,400);
     assert.equal((await call('media/routine-private',admin,{purpose:'Investigate this private evidence case'})).status,200);

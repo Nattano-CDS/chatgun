@@ -353,22 +353,94 @@ async function load(view = state.view) {
   setStatus("โหลดข้อมูลเรียบร้อยแล้ว");
 }
 
-async function authenticatedImage(path, privateEvidence=false) {
-  const headers = privateEvidence ? { "x-moderation-purpose": encodeURIComponent(exceptionalPurpose()) } : {};
-  const response = await fetch(adminPath(path), { credentials: "same-origin", headers });
-  if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(payload.message || payload.error || "ไม่สามารถเปิดรูปภาพได้"); }
-  return URL.createObjectURL(await response.blob());
+// Keep routine images as same-origin native image requests. The production CSP
+// intentionally does not allow blob: URLs and the browser can decode a stream
+// without waiting for a separate fetch/blob copy to complete.
+let activeMediaPreview;
+function disposeMediaPreview() {
+  const preview = activeMediaPreview;
+  activeMediaPreview = undefined;
+  if (!preview) return;
+  clearTimeout(preview.timer);
+  preview.controller.abort();
+  preview.image.removeAttribute("src");
+}
+
+async function privateEvidenceImage(path, signal) {
+  const headers = { "x-moderation-purpose": encodeURIComponent(exceptionalPurpose()) };
+  const response = await fetch(path, { credentials: "same-origin", mode: "same-origin", redirect: "error", headers, signal });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.message || payload.error || "ไม่สามารถเปิดรูปภาพได้");
+  }
+  const blob = await response.blob();
+  if (!["image/jpeg", "image/png", "image/webp"].includes(blob.type) || !blob.size || blob.size > 8 * 1024 * 1024) {
+    throw new Error("ไฟล์รูปภาพไม่ถูกต้องหรือมีขนาดเกินกำหนด");
+  }
+  // The exceptional evidence path retains the required request header and
+  // uses a bounded, temporary data URL allowed by the existing CSP.
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("ยกเลิกการโหลดรูป"));
+    const reader = new FileReader();
+    const abort = () => reader.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reader.onabort = () => reject(new Error("ไม่สามารถอ่านรูปภาพได้"));
+    reader.onloadend = () => signal.removeEventListener("abort", abort);
+    reader.readAsDataURL(blob);
+  });
 }
 
 async function showMedia(id, mediaPurpose) {
-  const detail = $("#moderation-detail");
-  detail.replaceChildren(node("h2", "ตรวจรูปภาพ"), node("p", "กำลังโหลด…"));
-  $("#moderation-dialog").showModal();
-  const url = await authenticatedImage(`/api/social/moderation/media/${encodeURIComponent(id)}`, mediaPurpose==='chat');
-  const image = node("img"); image.src = url; image.alt = "รูปภาพในพื้นที่ตรวจสอบที่มีการควบคุม"; image.className = "moderation-media";
-  detail.replaceChildren(node("h2", "ตรวจรูปภาพ"), image, node("p", "ห้ามบันทึกหรือเผยแพร่หลักฐานนอกกระบวนการดูแล", "moderation-warning"));
-  $("#moderation-dialog").addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
+  const detail = $("#moderation-detail"), dialog = $("#moderation-dialog");
+  disposeMediaPreview();
+  const heading = node("h2", "ตรวจรูปภาพ");
+  heading.id = "moderation-dialog-heading";
+  const waiting = node("p", "กำลังโหลดรูปภาพ…");
+  waiting.setAttribute("role", "status");
+  detail.replaceChildren(heading, waiting);
+  if (!dialog.open) dialog.showModal();
+  const image = node("img");
+  image.alt = "รูปภาพในพื้นที่ตรวจสอบที่มีการควบคุม";
+  image.className = "moderation-media";
+  image.referrerPolicy = "no-referrer";
+  image.decoding = "async";
+  image.draggable = false;
+  const preview = { image, controller: new AbortController(), timer: null };
+  activeMediaPreview = preview;
+  const current = () => activeMediaPreview === preview && dialog.open;
+  const fail = (message) => {
+    if (!current()) return;
+    disposeMediaPreview();
+    const error = node("p", message, "error");
+    error.setAttribute("role", "alert");
+    const retry = button("ลองโหลดรูปอีกครั้ง", "media-view", id);
+    retry.dataset.mediaPurpose = mediaPurpose || "";
+    detail.replaceChildren(heading, error, retry);
+  };
+  image.addEventListener("load", () => {
+    if (!current()) return;
+    clearTimeout(preview.timer);
+    if (!image.naturalWidth) return fail("ไม่สามารถแสดงรูปภาพนี้ได้ กรุณาลองใหม่");
+    detail.replaceChildren(heading, image, node("p", "ห้ามบันทึกหรือเผยแพร่หลักฐานนอกกระบวนการดูแล", "moderation-warning"));
+  }, { once: true });
+  image.addEventListener("error", () => fail("ไม่สามารถเปิดรูปภาพได้ กรุณาลองใหม่หรือเข้าสู่ระบบผู้ดูแลอีกครั้ง"), { once: true });
+  preview.timer = setTimeout(() => fail("โหลดรูปภาพนานเกินไป กรุณาลองใหม่"), 20000);
+  const path = adminPath(`/api/social/moderation/media/${encodeURIComponent(id)}`);
+  const privateEvidence = !["profile", "gallery"].includes(mediaPurpose);
+  try {
+    if (privateEvidence) {
+      const url = await privateEvidenceImage(path, preview.controller.signal);
+      if (current()) image.src = url;
+    } else image.src = path; // Native same-origin stream; no blob URL or prefetch.
+  } catch (error) { fail(error.message || "ไม่สามารถเปิดรูปภาพได้"); }
 }
+$("#moderation-dialog").addEventListener("close", () => {
+  if (!$("#moderation-dialog").open) {
+    disposeMediaPreview();
+    $("#moderation-detail").replaceChildren();
+  }
+});
 
 document.addEventListener("click", async (event) => {
   if (event.target.closest('#admin-access-logout')) {
