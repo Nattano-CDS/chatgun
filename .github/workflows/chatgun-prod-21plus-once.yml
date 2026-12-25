@@ -1,0 +1,176 @@
+name: ChatGun one-time 21plus Production release
+on:
+  push:
+    branches:
+      - codex/prod-21plus-release-20261225
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chatgun-prod-21plus-once
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: chatgun-prod-21plus-once
+    steps:
+      - name: Checkout the exact tested candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 576c993768f50ea3fe78b580f9ef72f0b7959bab
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Build existing controlled-beta artifact
+        run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: controlled-beta
+          CF_PAGES_BRANCH: main
+      - name: Prepare pinned Wrangler before injecting credentials
+        run: npx --yes wrangler@4.156.0 --version
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Verify, deploy code only, smoke test and rollback on failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CHATGUN_PAGES_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '23017b53386fb67fc62a52cdd017454c'
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {readFileSync,rmSync} from 'node:fs';
+          import {setTimeout as delay} from 'node:timers/promises';
+          import {isDeepStrictEqual} from 'node:util';
+          import {prepareStage,configDiff,preservationChecks,productionConfiguration,deploymentSourceSha} from './scripts/pages-isolated-release.mjs';
+          
+          const SHA='576c993768f50ea3fe78b580f9ef72f0b7959bab';
+          const OLD_SHA='c9327e7913ea09577c06b8a0f70f953f21d0aecb';
+          const OLD_DEPLOYMENT='71e8bb58-67c5-4c8d-9204-08afe4b46730';
+          const ACCOUNT='23017b53386fb67fc62a52cdd017454c';
+          const PROJECT='chatgun';
+          const check=(ok,label)=>{if(!ok)throw new Error(label)};
+          const readJson=(path)=>JSON.parse(readFileSync(path,'utf8'));
+          check(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()===SHA,'Unexpected checkout');
+          check(process.env.GITHUB_REPOSITORY==='Nattano-CDS/chatgun','Wrong repository');
+          check(process.env.GITHUB_REF==='refs/heads/codex/prod-21plus-release-20261225','Wrong release branch');
+          const release=readJson('dist/release.json');
+          check(release.commit===SHA && release.releaseMode==='controlled-beta' && release.requiredD1MigrationNumber===21,'Build release contract mismatch');
+          check(process.env.CLOUDFLARE_API_TOKEN && process.env.GH_TOKEN,'Missing scoped release credentials');
+          for(const id of [51723561592,51723561633,51723561586,51723561640,51723561710]){
+            const r=await fetch('https://api.github.com/repos/Nattano-CDS/chatgun/actions/runs/'+id,{headers:{authorization:'Bearer '+process.env.GH_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(30000)});
+            check(r.ok,'Unable to independently verify required CI run '+id);
+            const j=await r.json();
+            check(j.head_sha===SHA && j.status==='completed' && j.conclusion==='success','Required exact-SHA CI run not successful: '+id);
+          }
+          console.log('PASS: all five required exact-source CI runs');
+          const cfBase='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/pages/projects/'+PROJECT;
+          async function api(suffix='',method='GET'){
+            const r=await fetch(cfBase+suffix,{method,headers:{authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'content-type':'application/json'},signal:AbortSignal.timeout(30000)});
+            const j=await r.json().catch(()=>null);
+            if(!r.ok||!j?.success) throw new Error('Cloudflare API '+method+' rejected: HTTP '+r.status+' codes '+(j?.errors?.map(e=>e.code).join(',')||'unknown'));
+            return j.result;
+          }
+          async function live(path){
+            const r=await fetch('https://chatgun.social'+path+'?release_check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
+            check(r.ok,'Live health check failed: '+path+' '+r.status);
+            return r.json();
+          }
+          const before=await api();
+          check(before.name===PROJECT && before.production_branch==='main','Unexpected Pages project or branch');
+          check(deploymentSourceSha(before)===OLD_SHA && before.canonical_deployment?.id===OLD_DEPLOYMENT,'Production changed from approved rollback baseline');
+          const second=await api();
+          check(deploymentSourceSha(second)===OLD_SHA && second.canonical_deployment?.id===OLD_DEPLOYMENT,'Production baseline changed during preflight');
+          check(configDiff(before,second).length===0,'Production settings changed during preflight');
+          const fp=readJson('docs/production-readiness/phase6/production-owner-pilot-fingerprint.json');
+          const pres=preservationChecks(before,fp);
+          check(pres.failed.length===0,'Owner-pilot preservation checks failed: '+pres.failed.join(','));
+          const prod=productionConfiguration(before), vars=prod.env_vars;
+          const contract=readJson('docs/production-readiness/phase8/production-config-contract.json');
+          for(const [key,val] of Object.entries(contract.plainVariables))check(vars[key]?.type==='plain_text' && vars[key]?.value===val,'Production contract mismatch: '+key);
+          for(const key of contract.requiredEncryptedBindingNames)check(vars[key]?.type==='secret_text','Missing encrypted production binding: '+key);
+          for(const key of ['PUBLIC_21_PLUS_DECLARATION_ENABLED','PUBLIC_21_PLUS_REGISTRATION_APPROVED'])check(vars[key]?.value!=='true','Unexpected public activation flag: '+key);
+          const entry=(items,name)=>Array.isArray(items)?items.find(x=>x.binding===name):items?.[name];
+          const db=entry(prod.d1_databases,'DB'),media=entry(prod.r2_buckets,'MEDIA');
+          check((db?.id||db?.database_id)==='9738a051-d914-42d0-8e7b-8098ef2b959d','Wrong production D1 binding');
+          check((media?.name||media?.bucket_name)==='chatgun-media-production','Wrong production R2 binding');
+          for(const key of ['production_deployment_enabled','production_deployments_enabled'])check(before.source?.config?.[key]!==true,'Automatic production deploys unexpectedly enabled');
+          const oldRelease=await live('/release.json');
+          check(oldRelease.commit===OLD_SHA,'Public domain release does not match rollback baseline');
+          const authBefore=await live('/api/auth/config'),socialBefore=await live('/api/social/config');
+          function authClosed(a){
+            check(a.newAccountRegistrationEnabled===false && a.invitationOnlyRegistrationEnabled===true,'Registration boundary changed');
+            check(a.oauthLoginEnabled===true && isDeepStrictEqual(a.oauthProviders,['line']),'OAuth boundary changed');
+            check(a.safety?.minorRegistrationEnabled===false,'Minor registration boundary changed');
+          }
+          authClosed(authBefore);
+          const socialKeys=['socialAppEnabled','adultOnboardingEnabled','publicDiscoveryEnabled','friendRequestsEnabled','messagingEnabled','mediaUploadEnabled','ratingsEnabled','identityVerificationEnabled','sensitiveContentEnabled','demoModeEnabled','onlineStatusEnabled','moderationToolsEnabled','adminAccessStandaloneEnabled','accountModerationEnabled'];
+          for(const k of ['publicDiscoveryEnabled','friendRequestsEnabled','messagingEnabled','mediaUploadEnabled','ratingsEnabled','identityVerificationEnabled','sensitiveContentEnabled','demoModeEnabled','onlineStatusEnabled','accountModerationEnabled'])check(socialBefore[k]===false,'Unexpected live social flag: '+k);
+          const staged=prepareStage('dist','functions',SHA,{projectName:PROJECT,branch:'main',profile:'chatgun',wranglerVersion:'4.156.0'});
+          console.log('PASS: exact rollback baseline, 26-point preservation fingerprint, runtime bindings, live closed registration and configuration-free artifact; asset digest '+staged.manifest.digest);
+          async function awaitLive(expected,expectedId){
+            let last='waiting for canonical deployment';
+            for(let i=0;i<30;i++){
+              try{
+                const p=await api();
+                if(deploymentSourceSha(p)===expected && (!expectedId||p.canonical_deployment?.id===expectedId)){
+                  const r=await live('/release.json');
+                  if(r.commit===expected)return {p,r};
+                }
+              }catch(e){last=e.message}
+              await delay(5000);
+            }
+            throw new Error('Canonical/public release verification timed out: '+last);
+          }
+          let attempted=false;
+          try{
+            const latest=await api();
+            check(deploymentSourceSha(latest)===OLD_SHA && latest.canonical_deployment?.id===OLD_DEPLOYMENT && configDiff(before,latest).length===0,'Baseline changed immediately before upload');
+            const childEnv={...process.env,CLOUDFLARE_ACCOUNT_ID:ACCOUNT,WRANGLER_SEND_METRICS:'false',CI:'true'};
+            delete childEnv.GH_TOKEN;
+            attempted=true;
+            execFileSync('npx',['--yes','wrangler@4.156.0','pages','deploy','dist','--project-name',PROJECT,'--branch','main','--commit-hash',SHA,'--commit-dirty=true'],{cwd:staged.stage,env:childEnv,stdio:'inherit',timeout:450000});
+            const {p,r}=await awaitLive(SHA);
+            const drift=configDiff(before,p);
+            check(drift.length===0,'Post-deploy config drift: '+drift.join(','));
+            check(isDeepStrictEqual(before.source?.config,p.source?.config),'Git integration configuration changed');
+            check(preservationChecks(p,fp).failed.length===0,'Post-deploy pilot preservation failed');
+            check(r.releaseMode==='controlled-beta' && r.requiredD1MigrationNumber===21 && r.assetsManifestSha256===release.assetsManifestSha256,'Live release manifest mismatch');
+            const a=await live('/api/auth/config'),s=await live('/api/social/config');
+            authClosed(a); check(a.publicAgeDeclarationRequired===false,'Public registration unexpectedly active');
+            for(const k of socialKeys)check(isDeepStrictEqual(s[k],socialBefore[k]),'Live social setting changed: '+k);
+            const confirmed=await api();
+            check(deploymentSourceSha(confirmed)===SHA && configDiff(before,confirmed).length===0,'Final canonical configuration verification failed');
+            console.log('SUCCESS: production commit '+SHA+'; deployment '+p.canonical_deployment.id+'; zero effective configuration drift; public registration remains closed.');
+          }catch(error){
+            console.error('Release verification failed: '+error.message);
+            if(attempted){
+              try{
+                let p=await api();
+                if(deploymentSourceSha(p)===OLD_SHA){
+                  for(let i=0;i<12;i++){
+                    await delay(5000);
+                    p=await api();
+                    if(deploymentSourceSha(p)!==OLD_SHA)break;
+                  }
+                }
+                if(deploymentSourceSha(p)===SHA && p.canonical_deployment?.id!==OLD_DEPLOYMENT){
+                  await api('/deployments/'+OLD_DEPLOYMENT+'/rollback','POST');
+                  await awaitLive(OLD_SHA,OLD_DEPLOYMENT);
+                  console.error('ROLLBACK VERIFIED: original production release restored');
+                }else if(deploymentSourceSha(p)===OLD_SHA && p.canonical_deployment?.id===OLD_DEPLOYMENT){
+                  console.error('Original production release still canonical; no rollback needed');
+                }else{
+                  console.error('MANUAL REVIEW REQUIRED: unexpected canonical release; did not overwrite another deployment');
+                }
+                const after=await api();
+                const drift=configDiff(before,after);
+                if(drift.length)console.error('MANUAL REVIEW REQUIRED: settings drift paths '+drift.join(','));
+              }catch(e){console.error('MANUAL REVIEW REQUIRED: rollback verification failed: '+e.message)}
+            }
+            process.exitCode=1;
+          }finally{rmSync(staged.stage,{recursive:true,force:true})}
+          NODE
