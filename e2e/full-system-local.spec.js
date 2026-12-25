@@ -52,7 +52,7 @@ for(const width of[390,768,1440])test(`held account real-handler privacy and del
   const me=await(await context.request.get('/api/auth/me')).json();expect(me.ageSafetyReviewRequired).toBe(true);expect(me.canLinkAccounts).toBe(false);
   for(const path of['profile','discovery','conversations','gallery','online'])expect((await context.request.get('/api/social/'+path)).status()).toBe(403);
   await page.goto('/account.html');await expect(page.locator('#age-safety-notice')).toBeVisible();await expect(page.locator('#linking')).toBeHidden();await expect(page.locator('#open-social')).toBeHidden();await expect(page.locator('#session-management')).toBeVisible();await expect(page.locator('.auth-navigation')).toBeHidden();await expect(page.locator('#account-appeals-link')).toBeHidden();
-  await page.locator('#age-safety-notice a[href="mailto:natttano@outlook.com"]').focus();await expect(page.locator('#age-safety-notice a[href="mailto:natttano@outlook.com"]')).toBeFocused();
+  await page.locator('#age-safety-notice a[href="mailto:chatgun.social@gmail.com"]').focus();await expect(page.locator('#age-safety-notice a[href="mailto:chatgun.social@gmail.com"]')).toBeFocused();
   await expect(page.locator('#eligibility-review')).toBeVisible();
   await page.locator('#eligibility-reason').fill('ขอทบทวนข้อมูลสิทธิ์ที่เคยแจ้ง โดยไม่ส่งวันเกิดหรือเอกสารส่วนตัว');
   await page.locator('#eligibility-form button').click();await expect(page.locator('#eligibility-history')).toContainText('รอทบทวน');

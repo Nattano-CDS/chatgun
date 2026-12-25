@@ -148,4 +148,12 @@ test('approved gallery policy receipt pins the four exact reviewed documents',as
  const receipt=approvedPublicGallery();
  assert.equal(receipt.versions.terms,'terms-public-social-gallery-v2');
  assert.equal(Object.keys(receipt.files).length,4);
+ const {readFileSync}=await import('node:fs');
+ for(const name of Object.keys(receipt.files)){
+  const body=readFileSync('docs/production-readiness/public-21plus-profile-gallery/policies/'+name,'utf8');
+  assert.ok(body.includes('name="robots" content="noindex, nofollow"'));
+  assert.ok(!body.includes('natttano@outlook.com'));
+  if(name==='privacy.html')assert.ok(body.includes('mailto:chatgun.social@gmail.com'));
+  else{assert.ok(!body.includes('mailto:'));assert.ok(body.includes('href="./privacy.html"'));}
+ }
 });

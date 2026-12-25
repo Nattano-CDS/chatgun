@@ -135,7 +135,11 @@ try{
  check([200,302,303].includes(acceptRes.status),'Acceptance not reachable');
  for(const [file,version] of [['beta-notice',beta],['terms',terms],['privacy',privacy],['data-deletion',deletion]]){
   const res=await fetch('https://chatgun.social/'+file+'?stage2_check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
-  check(res.ok&&(await res.text()).includes('data-policy-version="'+version+'"'),'Live reviewed policy mismatch '+file);
+  const body=await res.text();
+  check(res.ok&&body.includes('data-policy-version="'+version+'"'),'Live reviewed policy mismatch '+file);
+  check(body.includes('name="robots" content="noindex, nofollow"')&&/noindex/i.test(res.headers.get('x-robots-tag')||''),'Legal page indexing restriction missing '+file);
+  if(file==='privacy')check(body.includes('mailto:chatgun.social@gmail.com'),'Public contact mismatch');
+  else check(body.includes('href="./privacy.html"')&&!body.includes('mailto:'),'Contact disclosure not consolidated '+file);
  }
  for(const path of ['discovery','messages','relationships','profile','moderation/manual-retention','public-gallery','public-gallery/media/not-a-photo']){
   const res=await fetch('https://chatgun.social/api/social/'+path,{cache:'no-store',signal:AbortSignal.timeout(20000),redirect:'manual'});

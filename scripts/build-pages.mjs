@@ -64,6 +64,21 @@ function versionAssets(directory,prefix=''){
   }
 }
 versionAssets(output);
+if(releaseMode==='public-21plus-profile-gallery'){
+  // Publication guard: previous personal contact must not survive in any
+  // current public asset. The accurate controller identity remains only in
+  // the reviewed Privacy Policy, which is available before data collection.
+  for(const asset of files){
+    const content=readFileSync(resolve(output,asset.path),'utf8');
+    if(content.toLowerCase().includes('natttano@outlook.com'))throw Error('Old personal contact found in '+asset.path);
+    if(asset.path!=='privacy.html'&&content.includes('เทพกร ทาโน'))throw Error('Controller identity outside Privacy Policy: '+asset.path);
+  }
+  const privacy=readFileSync(resolve(output,'privacy.html'),'utf8');
+  if(!privacy.includes('mailto:chatgun.social@gmail.com'))throw Error('Current public contact is missing');
+  for(const name of Object.keys(policyRelease.files)){
+    if(!readFileSync(resolve(output,name),'utf8').includes('name="robots" content="noindex, nofollow"'))throw Error('Legal page noindex missing '+name);
+  }
+}
 const manifest=JSON.stringify({commit,files},null,2)+'\n';writeFileSync(resolve(output,'release-assets.json'),manifest);
 writeFileSync(resolve(output,"release.json"),JSON.stringify({commit,requiredD1MigrationNumber:21,fictionalDemoEnabled:false,staticPrelaunch,releaseMode,...(policyRelease?{policyVersions:policyRelease.versions}:{}),assetsManifestSha256:createHash('sha256').update(manifest).digest('hex')})+"\n");
 console.log(`Public asset package: ${output}`);
