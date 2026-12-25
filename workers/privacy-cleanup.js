@@ -15,6 +15,10 @@ export default {
     if(env.RETENTION_CLEANUP_ENABLED !== 'true')return;
     const timestamp = Math.floor(controller.scheduledTime / 1000);
     context.waitUntil((async () => {
+      if(env.DEPLOYMENT_ENVIRONMENT==='production'&&await env.DB.prepare("PRAGMA foreign_key_check").first()){
+        console.error(JSON.stringify({event:"privacy_cleanup_attention",reason:"foreign_key_violation"}));
+        throw new Error("cleanup_foreign_key_violation");
+      }
       const deleted = await runRetentionCleanup(env.DB, timestamp);
       deleted.uatCampaignAuditEvidence = await cleanupUatCampaignAuditEvidence(env.DB, timestamp, env);
       // Optional migration: old Production schema remains supported until an

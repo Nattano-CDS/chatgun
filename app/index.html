@@ -61,6 +61,21 @@
         </div>
       </section>
 
+      <section id="public-account-view" class="onboarding" hidden aria-labelledby="public-account-title">
+        <div class="onboarding-panel">
+          <div class="onboarding-mark" aria-hidden="true"><img src="/logo.svg" alt=""></div>
+          <h1 id="public-account-title">บัญชี ChatGun ของคุณ</h1>
+          <p class="onboarding-intro">ระยะนี้เปิดสำหรับจัดการบัญชีส่วนตัวเท่านั้น การค้นหาเพื่อน แชท และอัปโหลดรูปยังไม่เปิดใช้งาน</p>
+          <form id="public-profile-form" class="onboarding-form">
+            <label>ชื่อที่แสดง<input name="name" required maxlength="50" autocomplete="nickname"></label>
+            <button class="primary wide" type="submit">บันทึกชื่อที่แสดง</button>
+          </form>
+          <p id="public-profile-status" role="status" aria-live="polite"></p>
+          <a class="secondary wide" href="/account.html">จัดการบัญชีและออกจากระบบ</a>
+          <a href="/privacy.html">นโยบายความเป็นส่วนตัว</a>
+        </div>
+      </section>
+
       <section id="social-view" hidden>
         <section id="always-on-uat-notice" class="panel" hidden aria-label="เวลาการเข้าถึงและการดูแล UAT"><strong>Private UAT สำหรับผู้ปฏิบัติการหนึ่งคนผ่าน LINE และ Google ที่ได้รับอนุญาต เข้าได้ตลอด 24 ชั่วโมง</strong><p>นี่คือ dual-account functional testing ไม่ใช่การทดสอบโดยมนุษย์สองคน ผู้ดูแลตรวจเฉพาะ 19:00–22:00 น. Asia/Bangkok รายงานนอกช่วงจะเข้าคิว ไม่มีการตอบสนองฉุกเฉินหรือการดูแลตลอด 24 ชั่วโมง</p></section>
         <header class="toolbar">

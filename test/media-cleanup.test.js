@@ -77,3 +77,14 @@ test("media cleanup surfaces exhausted retries without logging object identifier
   assert.deepEqual(result, { selected: 0, completed: 0, failed: 0, exhausted: 1 });
   database.close();
 });
+
+test('production cleanup limits each invocation without deleting any active or unrelated key',async()=>{
+ const db=new TestD1({throughMigration:'0021_eligibility_review_requests.sql'});
+ try{
+  for(let i=0;i<12;i++)await db.prepare("INSERT INTO media_deletion_queue(object_key,operation_id,next_attempt_at,created_at) VALUES(?,?,1,1)").bind('test-key-'+i,'test-operation').run();
+  const deleted=[];
+  const result=await drainMediaDeletionQueue({DB:db,MEDIA_CLEANUP_ENABLED:'true',DEPLOYMENT_ENVIRONMENT:'production',MEDIA:{delete:async key=>deleted.push(key)}},100);
+  assert.equal(result.selected,8);assert.equal(result.completed,8);assert.equal(deleted.length,8);
+  assert.equal((await db.prepare("SELECT COUNT(*) count FROM media_deletion_queue WHERE completed_at IS NULL").first()).count,4);
+ }finally{db.close();}
+});

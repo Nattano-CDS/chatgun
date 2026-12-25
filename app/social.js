@@ -865,6 +865,58 @@ function sizeConversation() {
 window.addEventListener("resize", sizeConversation);
 window.visualViewport?.addEventListener("resize", sizeConversation);
 window.visualViewport?.addEventListener("scroll", sizeConversation);
+async function initializePublicAccount() {
+  let creating = state.account.nextPath === "/app/?onboarding=1";
+  let name = state.account.user.displayName || "";
+  if (!creating) {
+    try {
+      name = (await api("/api/social/profile")).profile.name || "";
+    } catch (error) {
+      if (['account_access_restricted','beta_access_revoked','age_safety_review_required'].includes(error.code)) {
+        location.replace('/account.html?access=restricted');
+        return;
+      }
+      if (error.code !== "not_found" || !state.config.adultOnboardingEnabled) throw error;
+      creating = true;
+    }
+  }
+  // This view deliberately does not populate state.profile: the social activity
+  // listeners, presence watcher and refresh loops must remain inactive.
+  document.body.dataset.flow = "onboarding";
+  $("#global-status").textContent = "";
+  const form = $("#public-profile-form");
+  form.dataset.creating = String(creating);
+  form.elements.name.value = name;
+  $("#public-account-title").textContent = creating ? "สร้างบัญชี ChatGun" : "บัญชี ChatGun ของคุณ";
+  form.querySelector("button[type=submit]").textContent = creating ? "สร้างโปรไฟล์" : "บันทึกชื่อที่แสดง";
+  $("#public-account-view").hidden = false;
+}
+
+$("#public-profile-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!state.config?.publicAccountOnly) return;
+  const form = event.currentTarget, button = event.submitter, creating = form.dataset.creating === "true";
+  const name = new FormData(form).get("name");
+  setBusy(button, true);
+  const status = $("#public-profile-status");
+  status.textContent = "";
+  try {
+    const result = await api(creating ? "/api/social/onboarding/member" : "/api/social/profile", {
+      method: "POST", body: creating ? {name} : {action:"edit",name}
+    });
+    form.elements.name.value = result.profile.name;
+    form.dataset.creating = "false";
+    $("#public-account-title").textContent = "บัญชี ChatGun ของคุณ";
+    button.textContent = "บันทึกชื่อที่แสดง";
+    status.textContent = creating ? "สร้างบัญชีสำเร็จแล้ว" : "บันทึกชื่อที่แสดงแล้ว";
+    if (creating) location.replace("/app/");
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    setBusy(button, false);
+  }
+});
+
 async function initialize() {
   offerDemoRetirement($("#retired-demo"));
   // A closed prelaunch is intentionally static: it must remain accessible when
@@ -890,6 +942,10 @@ async function initialize() {
     }
     if (state.account.acceptanceRequired || state.account.nextPath === "/acceptance")
       return location.replace("/acceptance");
+    if (state.config.publicAccountOnly) {
+      await initializePublicAccount();
+      return;
+    }
     if (state.account.nextPath === "/app/?onboarding=1") {
       document.body.dataset.flow = "onboarding", $("#global-status").textContent = "", $("#onboarding-view").hidden = !1, $("#onboarding-form").elements.name.value = state.account.user.displayName || "";
       return;
@@ -1546,7 +1602,7 @@ window.addEventListener("pagehide", () => {
 });
 window.addEventListener("pageshow", resumeLocationPublication);
 window.addEventListener("popstate", (event) => {
-  if (document.body.dataset.staticPrelaunch === "true") return;
+  if (document.body.dataset.staticPrelaunch === "true" || state.config?.publicAccountOnly) return;
   if (restoringUpload) {
     restoringUpload = !1;
     return;

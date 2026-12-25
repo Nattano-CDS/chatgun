@@ -137,8 +137,10 @@ const CLEANUP_TARGETS = [
   {
     name: "revokedAgeAssurance",
     sql: `DELETE FROM age_assurance_events WHERE rowid IN (
-      SELECT rowid FROM age_assurance_events
-      WHERE revoked_at IS NOT NULL AND revoked_at <= ? LIMIT ?
+      SELECT rowid FROM age_assurance_events AS assurance
+      WHERE revoked_at IS NOT NULL AND revoked_at <= ?
+        AND NOT EXISTS (SELECT 1 FROM member_profiles p WHERE p.age_assurance_id = assurance.id)
+      LIMIT ?
     )`,
     values: (now, limit) => [now - REVOKED_SESSION_GRACE_SECONDS, limit],
   },
@@ -162,4 +164,18 @@ export async function runRetentionCleanup(db, timestamp, batchSize = 500) {
     target.name,
     Number(results[index]?.meta?.changes || 0),
   ]));
+}
+
+// Read-only bounded preview uses the same immutable SELECT predicate as the
+// cleanup statement, not a separate interpretation of retention eligibility.
+export async function previewRetentionCleanup(db, timestamp, batchSize = 50) {
+  const limit=Math.max(1,Math.min(Number(batchSize)||50,1000));
+  const queries=CLEANUP_TARGETS.map(target=>{
+    const match=target.sql.match(/WHERE\s+(?:rowid|id)\s+IN\s*\(([\s\S]+)\)\s*$/iu);
+    if(!match)throw new Error('retention_preview_unsupported');
+    const values=target.values(timestamp,limit);
+    return db.prepare(`SELECT COUNT(*) count FROM (${match[1]})`).bind(...(target.name==='stalePresence'?values.slice(1):values));
+  });
+  const results=[];for(const query of queries)results.push(await query.first());
+  return Object.fromEntries(CLEANUP_TARGETS.map((target,i)=>[target.name,Number(results[i]?.count||0)]));
 }

@@ -267,6 +267,26 @@ function renderAccountOperations(items,view){
   }
 }
 
+function renderManualRetention(payload){
+  const results=$('#moderation-results');results.replaceChildren();
+  state.cleanupPreview=payload;
+  const panel=node('article',null,'panel');
+  panel.append(node('h2','ล้างข้อมูลหมดอายุด้วยตนเอง'),node('p','ระบบไม่เรียกใช้ Cron หรือส่งการแจ้งเตือน การกดล้างจะดำเนินการเฉพาะข้อมูลที่หมดอายุตามนโยบาย หรือไฟล์ที่เข้าสู่คิวลบแล้ว ไม่ลบบัญชีหรือรูปที่ยังใช้งานอยู่'));
+  const updated=new Date(payload.cutoff*1000).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'});
+  panel.append(node('p','ตรวจล่าสุด: '+updated+' น. (เวลาไทย) · ยืนยันภายใน 5 นาที'));
+  const table=node('div',null,'moderation-daily-grid');
+  const labels={closedEligibilityReviews:'ผลทบทวนที่หมดอายุ',administrationAccessEvents:'บันทึกแอดมินหมดอายุ',accountSafetyNotifications:'ข้อความแจ้งความปลอดภัยหมดอายุ',oauthFlows:'OAuth หมดอายุ',betaInvitations:'คำเชิญหมดอายุ',sessions:'เซสชันหมดอายุ/เพิกถอน',rateLimits:'ข้อมูลจำกัดคำขอหมดอายุ',otpChallenges:'OTP หมดอายุ',authEvidence:'หลักฐานการยืนยันหมดอายุ',deletionRequests:'คำขอลบบัญชีหมดอายุ',deletionReceipts:'ใบรับการลบหมดอายุ',stalePresence:'ข้อมูลตำแหน่งหมดอายุ',expiredOnlineLeases:'สถานะออนไลน์หมดอายุ',revokedAgeAssurance:'หลักฐานอายุที่เพิกถอนและไม่มีการอ้างอิง',completedMediaQueue:'ประวัติคิวลบหมดอายุ',expiredAdminSessions:'เซสชันแอดมินหมดอายุ'};
+  for(const [key,value] of Object.entries(payload.privacy||{})){
+    const item=node('div');item.append(node('strong',Number(value).toLocaleString('th-TH')),node('span',labels[key]||key));table.append(item);
+  }
+  panel.append(node('h3','ข้อมูลหมดอายุในรอบนี้: '+payload.privacyCount),table);
+  const privacy=button('ล้างข้อมูลหมดอายุรอบนี้','manual-retention','privacy','danger');privacy.disabled=!payload.privacyCount;
+  panel.append(privacy,node('h3','ไฟล์เข้าคิวลบ: '+payload.pending),node('p','พร้อมลบรอบนี้ '+payload.mediaCount+' ไฟล์ · ไม่สำเร็จถาวร '+payload.exhausted+' ไฟล์'));
+  const media=button('ลบไฟล์ที่พร้อมลบรอบนี้','manual-retention','media','danger');media.disabled=!payload.mediaCount;panel.append(media,button('ตรวจรายการใหม่','manual-retention-refresh'));
+  if(payload.exhausted)panel.append(node('p','มีไฟล์ลบไม่สำเร็จถาวร ให้ตรวจสอบกับผู้ดูแลพื้นที่จัดเก็บ ห้ามลบไฟล์ที่ยังใช้งานโดยตรง','error'));
+  results.append(panel);
+}
+
 async function load(view = state.view) {
   const previousView=state.view;
   state.view = view; setStatus("กำลังโหลด…");
@@ -319,6 +339,7 @@ async function load(view = state.view) {
     }
     if(!payload.items?.length)results.append(node('p','ไม่มีรายการ'));
   }
+  else if(view==='manual-retention'){payload=await api('/api/social/moderation/manual-retention',{routine:true});renderManualRetention(payload);}
   else if(view==='roles'){
     payload=await api('/api/social/moderation/roles');const results=$('#moderation-results');results.replaceChildren(node('p','การให้หรือถอนสิทธิ์ต้องยืนยันบัญชีเป้าหมาย เหตุผล และการเข้าสู่ระบบล่าสุด บัญชี Cloudflare ไม่ได้สร้างสิทธิ์ให้อัตโนมัติ'));
     results.append(button('ให้สิทธิ์ที่มีวันหมดอายุ','role-grant'));
@@ -366,6 +387,19 @@ document.addEventListener("click", async (event) => {
   const action = event.target.closest("[data-action]");
   if (!action) return;
   try {
+    if(action.dataset.action==='manual-retention-refresh'){await load('manual-retention');return;}
+    if(action.dataset.action==='manual-retention'){
+      if(state.cleanupBusy)return;
+      const p=state.cleanupPreview,kind=action.dataset.value,expectedCount=kind==='privacy'?p?.privacyCount:p?.mediaCount;
+      if(!p||!expectedCount||!['privacy','media'].includes(kind))return;
+      const confirmation=prompt('ยืนยันล้าง '+expectedCount+' รายการตามเงื่อนไขการหมดอายุในรอบนี้ การลบถาวรย้อนกลับไม่ได้ พิมพ์ DELETE EXPIRED เพื่อยืนยัน');
+      if(confirmation!=='DELETE EXPIRED')return;
+      state.cleanupBusy=true; action.disabled=true;
+      try{const result=await api('/api/social/moderation/manual-retention',{method:'POST',routine:true,body:{kind,cutoff:p.cutoff,expectedCount,confirmation}});
+        await load('manual-retention');setStatus('ดำเนินการแล้ว '+result.affected+' รายการ'+(result.failed?' · ล้มเหลว '+result.failed+' รายการ':''),Boolean(result.failed));}
+      finally{state.cleanupBusy=false;action.disabled=false;}
+      return;
+    }
     if(['role-grant','role-revoke'].includes(action.dataset.action)){
       const reason=prompt('เหตุผลการเปลี่ยนสิทธิ์ (10–300 ตัวอักษร)');if(!reason||reason.trim().length<10)return;
       let body={action:'revoke',grantId:action.dataset.value,reason};
@@ -435,6 +469,7 @@ async function initializeAdmin() {
  document.querySelector('[data-load="overview"]').hidden=!canOpenOverview;
  document.querySelector('[data-load="eligibility"]').hidden=!grants.canReviewEligibility;
  document.querySelector('[data-load="roles"]').hidden=!grants.canManageRoles;
+ document.querySelector('[data-load="manual-retention"]').hidden=!grants.canRunManualRetention;
  for(const view of ['members','deletions'])document.querySelector(`[data-load="${view}"]`).hidden=!grants.canInspectMembers;
  state.accountOps=grants.canModerateAccounts;
  document.querySelectorAll('[data-load]').forEach(el=>{const view=el.dataset.load;if(view.startsWith('account-'))el.hidden=!grants.canModerateAccounts;else if(['priority','pending','approved','sensitive','rejected','appeals','audit'].includes(view))el.hidden=!grants.canReviewMedia;else if(['user-reports','media-reports'].includes(view))el.hidden=!grants.canReviewReports;});

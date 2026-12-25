@@ -1,0 +1,136 @@
+{
+  "scope": "ChatGun Production only, schema 21; no UAT/Preview/PiggyPrice changes",
+  "status": "MANUAL_ADMIN_DEPLOYED_AND_OWNER_READ_ONLY_PREVIEW_VERIFIED",
+  "approval": {
+    "primaryOperatorConfirmedByOwner": true,
+    "backupOperatorConfirmed": false,
+    "alertDestinationConfirmed": false,
+    "schedulesAndEnableAuthorized": false,
+    "automaticExternalNotificationsDeclinedByOwner": true,
+    "monitoringMode": "Owner-admin manual daily review under approved policy; no external notification or added cron; no claim continuous coverage.",
+    "productionBindingsAndReadOnlyPreflightAuthorized": false,
+    "ownerPrefersManualAdminWithoutAdditionalCosts": true
+  },
+  "proposedSchedules": {
+    "combined": {
+      "utcCron": "*/15 12-14 * * *",
+      "bangkok": "19:00–21:45 every 15 minutes; 19:15 privacy retention ONLY; media other 11 slots (max 88 objects/day)",
+      "ownerReviewRecommended": "21:50 Bangkok daily; check logs for expected runs, aggregate failures/backlog and limits; if unable to cover account/privacy requests, close public signup"
+    }
+  },
+  "preflight": [
+    "Production D1 aggregate checked: FK violations 0, required tables 17, pending and exhausted file queue 0",
+    "Owner declined notifications and additional costs; prefer manual existing Admin Panel. Do not attach D1/R2 or schedule idle Worker.",
+    "Deploy and verify manual Admin control with closed enrollment, demonstrate read-only preview using owner Access and correct role, no actual deletion without individual owner action. Verify policy/operational coverage before activating public signup."
+  ],
+  "safety": [
+    "Retain revoked age assurance when referenced by a profile to avoid foreign key failure and preserve historical evidence",
+    "Production media batch size 8; isolate legacy active objects from queue deletion",
+    "Logs contain aggregate counts only; no object keys, credentials or personal data",
+    "Keep idle Worker unbound, all flags false and cron empty. Manual admin route remains disabled unless Production explicit flag enabled. No additional subscription, paid upgrade or change to UAT/Preview/PiggyPrice."
+  ],
+  "evidence": {
+    "localCleanupTestsPassed": 17,
+    "localCleanupTestsFailed": 0,
+    "productionWorkersPresentOn2026-12-25": true,
+    "productionMutations": "Created only chatgun-public-cleanup-production; deployed exact source; configured four flags and disabled public URL; no data mutations, no bindings, no cron, no other services changed",
+    "singleCronLocalCleanupTestsPassed": 19,
+    "singleCronLocalCleanupTestsFailed": 0,
+    "precedingExactCommitCI": "All 5 workflows passed on 9222e9fec2f0feff1aae6d9426b1e97421a10dbb",
+    "productionDataReadOnly": {
+      "foreignKeyViolations": 0,
+      "requiredTablesPresent": 17,
+      "pendingMedia": 0,
+      "exhaustedMedia": 0
+    },
+    "existingCronTriggers": 4,
+    "freePlanMaxCronTriggers": 5,
+    "combinedExactCommitCI": "All 5 workflows passed on 63fdcc21c7a8ba938b8a514bfa45d083ba831de8",
+    "productionManualRelease": {
+      "commit": "45ac654c453c188a8d5dfcb1ca82b3291199be26",
+      "deployment": "cfa4139e-d79b-42e5-bac3-304098fae13a",
+      "fiveExactCiWorkflowsPassed": true,
+      "productionDeployWorkflowRun": 51738460331,
+      "scopedApiTokenRevoked": true,
+      "githubEnvironmentSecretDeleted": true
+    },
+    "ownerAdminRecovery": {
+      "priorActiveAccountCount": 1,
+      "existingExpiredNonRevokedRolesRestored": 3,
+      "auditEventsRecorded": 3,
+      "renewedUntilBangkok": "2027-03-25T13:26:09+07:00",
+      "cloudflareAccessUnchanged": true
+    },
+    "productionOwnerReadOnlyPreview": {
+      "verified": true,
+      "timeBangkok": "2026-12-25T13:27:20+07:00",
+      "privacyPreviewCount": 31,
+      "mediaQueuePreviewCount": 0,
+      "deletionPerformed": false
+    }
+  },
+  "dashboardBundleSha256": "03bfe69f24f3c713879ffc7f131dca5fa2cd33477ece542bb75250c7adc2546b",
+  "monitoringLogEvents": [
+    "public_cleanup_preflight_completed",
+    "public_cleanup_preflight_failed",
+    "public_cleanup_failed",
+    "privacy_cleanup_completed",
+    "privacy_cleanup_attention",
+    "media_cleanup",
+    "media_cleanup_attention",
+    "missing expected successful run",
+    "unexpected count or backlog deviation"
+  ],
+  "deployedWorker": {
+    "name": "chatgun-public-cleanup-production",
+    "sourceCommit": "63fdcc21c7a8ba938b8a514bfa45d083ba831de8",
+    "deployedBundleSHA256": "03bfe69f24f3c713879ffc7f131dca5fa2cd33477ece542bb75250c7adc2546b",
+    "editorReadbackExact": true,
+    "sourceVersionShort": "4c6bf202",
+    "compatibilityDate": "2026-12-25",
+    "compatibilityNote": "The dashboard created the worker with the current runtime date; aligned disabled Wrangler config to live date, not claiming historical runtime equivalence. Requires real read-only preflight.",
+    "workersDev": false,
+    "previewUrls": false,
+    "bindingsAttached": false,
+    "crons": [],
+    "logsEnabled": true,
+    "logsSamplingPercent": 100,
+    "deletionFlagsEnabled": false,
+    "preflightEnabled": false,
+    "editorDiagnostics": [
+      "Legacy inferred TypeScript type mismatch for nested UAT deletion audit result",
+      "Legacy untyped objectKeys optional parameter; JavaScript syntax and local runtime tests pass. Actual preflight still required."
+    ]
+  },
+  "manualAlternative": {
+    "status": "DEPLOYED_OWNER_PREVIEW_VERIFIED_NO_DELETION_TEST",
+    "scope": "Existing Production Pages application and existing D1/R2 bindings only; no new binding, migration, cron, external alert or paid service. Current Admin deletion queue is read-only.",
+    "featureFlag": "MANUAL_RETENTION_ENABLED=true in ChatGun Production only; exact CI and live owner role verified.",
+    "admin": "Owner Cloudflare Access + existing moderation_admin role + recent authentication + CSRF; not a member action",
+    "preflight": "Bounded aggregate review uses same SQL predicate as cleanup; 5 minute cutoff; typed DELETE EXPIRED for each batch; only expired records and previously queued media; owner must handle actual deletion confirmations",
+    "limit": "50 records per retention category per privacy run; 4 media objects per media run; limit six cleanup requests per hour; no automatic invocation",
+    "monitoring": "Owner is primary manual operator under approved policy; review Admin and contact inbox 19:00–22:00 Bangkok daily; no alerts, cron, guarantee of continuous coverage, or added paid service. Free quotas still apply.",
+    "testEvidence": "28 targeted tests local including 5 manual-specific tests. No real data deletion performed.",
+    "sourceFilesSha256": {
+      "app/moderation.html": "589f77b85f1bc1bcab2749e2ef85863b103abc40c44269a6ef8e977fb33d0c15",
+      "app/moderation.js": "a98e8cf3ccf5a8a435e3245a4bf9601722719d90c2560d12048b93910c4c529c",
+      "functions/api/social/[[path]].js": "2679b4267d4fd9b6602b8ccffe4962a516afb7124d2843a10dd3d7cf31e2f532",
+      "functions/_lib/retention.js": "af2c834aa0b8d879a90c8b95726d87e2387d975410c34e478224abce850ddc56",
+      "functions/_lib/media-cleanup.js": "e69a89c61f663f7178bbd2f831e0a6564d41965972dbe2d6d6fdc19d3078e0ce",
+      "functions/_lib/manual-retention.js": "609c2d5d6e9ec662d25c92d97291f28e44f5313dd8432451686bfa7e7d9b3b4c",
+      "workers/media-cleanup.js": "5316c1622aefb3a7c6b96d0dca7b7cd179b012df24d41803bac8ff7a123ff0f4",
+      "scripts/bundle-public-cleanup.mjs": "eb39f359176637ee022e1522bbc72b5c87f7e08fe3edcc7f3734fa817590024b",
+      "test/manual-retention.test.js": "23957843d5c53222c9cb9fcd98e373833d114fbad55f522e06e508418ec98b2d"
+    }
+  },
+  "deployedSourceFilesSha256": {
+    "wrangler.public-cleanup-production-disabled.jsonc": "df58af90f304f49dd2cb271493b4ad0c8ac78d9ea36baae3603241ed5dcfd4aa",
+    "workers/public-cleanup-production.js": "bb0fda950656819dfe567e13bd3658eedd684210c49a1da7804d99d27f07616f",
+    "scripts/bundle-public-cleanup.mjs": "538f8eefc3be8bfac2b6f8d52bfaf6d2d99dcacaf5011c1191e11bc1fabf2633",
+    "workers/privacy-cleanup.js": "a67488ff768e4dbfa0cdeeedb19bb29fef25640076ee6a673a920ee037eabb31",
+    "workers/media-cleanup.js": "9683f18b9f441429b54157a1a026fb6b0a6708e21a18c054b814521eb9458b85",
+    "functions/_lib/retention.js": "9ba6b55ab77a617ab42f48ccea4f470780b27b7e12c57a8fbfe3eaccfa566c4a",
+    "functions/_lib/cloudflare-admin-session.js": "f7b2807863292a73b0537c55f1c43b002a60abe4ebb03c35cdfe78a2ab82ebd0"
+  },
+  "deployedSourceHashNote": "Historical code/config hashes for deployed disabled worker; manual refactor does not update the live Worker. Do not redeploy/attach it."
+}

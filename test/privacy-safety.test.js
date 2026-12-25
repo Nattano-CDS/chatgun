@@ -392,3 +392,19 @@ test("closed registration cannot be bypassed by enabling the dormant OTP flag", 
   assert.equal(database.database.prepare("SELECT COUNT(*) count FROM otp_challenges").get().count, 0);
   database.close();
 });
+
+test("retention preserves a revoked older declaration still referenced by a member profile", async()=>{
+  const db=new TestD1({throughMigration:"0021_eligibility_review_requests.sql"});
+  const now=200000;
+  try{
+    seedUser(db,"retained",now-200000);
+    await db.prepare("INSERT INTO age_assurance_events(id,user_id,age_band,method,notice_version,declared_at,revoked_at) VALUES ('referenced','retained','adult_18_plus','self_declaration','old',?,?),('unused','retained','adult_18_plus','self_declaration','old',?,?)")
+      .bind(now-100000,now-90000,now-100000,now-90000).run();
+    await db.prepare("INSERT INTO member_profiles(user_id,age_assurance_id,name,created_at,updated_at) VALUES ('retained','referenced','Retained',?,?)").bind(now-100000,now-100000).run();
+    const result=await runRetentionCleanup(db,now);
+    assert.equal(result.revokedAgeAssurance,1);
+    assert.ok(await db.prepare("SELECT 1 ok FROM age_assurance_events WHERE id='referenced'").first());
+    assert.equal(await db.prepare("SELECT 1 ok FROM age_assurance_events WHERE id='unused'").first(),null);
+    assert.deepEqual(db.database.prepare("PRAGMA foreign_key_check").all(),[]);
+  }finally{db.close();}
+});

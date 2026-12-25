@@ -8,7 +8,7 @@ import { sha256 } from '../functions/_lib/crypto.js';
 
 const stamp = Math.floor(Date.now()/1000);
 const production = db => ({ ...environment(db), DEPLOYMENT_ENVIRONMENT: 'production', OAUTH_LOGIN_ENABLED:'true', OAUTH_ENABLED_PROVIDERS:'line', BETA_INVITATION_REGISTRATION_ENABLED:'true' });
-const qualified = db => ({ ...production(db), PUBLIC_21_PLUS_DECLARATION_ENABLED:'true', PUBLIC_21_PLUS_REGISTRATION_APPROVED:'true', ACCEPTANCE_FLOW_ENABLED:'true', ADULT_NOTICE_VERSION:'adult-public-21plus-v1', TERMS_VERSION:'terms-public-v1', PRIVACY_VERSION:'privacy-public-v1' });
+const qualified = db => ({ ...production(db), BETA_INVITATION_REGISTRATION_ENABLED:'false', PUBLIC_21_PLUS_DECLARATION_ENABLED:'true', PUBLIC_21_PLUS_REGISTRATION_APPROVED:'true', ACCEPTANCE_FLOW_ENABLED:'true', ADULT_NOTICE_VERSION:'adult-public-21plus-v1', TERMS_VERSION:'terms-public-v1', PRIVACY_VERSION:'privacy-public-v1' });
 const cookieHeader = (state, declaration) => '__Host-cg_oauth='+encodeURIComponent(state)+(declaration ? '; '+AGE_DECLARATION_COOKIE+'='+encodeURIComponent(declaration) : '');
 const callbackRequest = (state, declaration) => new Request('https://chatgun.pages.dev/api/auth/oauth/line/callback?state='+encodeURIComponent(state)+'&code=synthetic-code',{headers:{cookie:cookieHeader(state,declaration)}});
 const one = (db, table) => db.database.prepare('SELECT count(*) n FROM '+table).get().n;
@@ -22,7 +22,7 @@ test('Production signup fails closed unless public 21+ release separately qualif
     {PUBLIC_21_PLUS_REGISTRATION_APPROVED:'false'}, {PUBLIC_21_PLUS_DECLARATION_ENABLED:'false'},
     {NEW_ACCOUNT_REGISTRATION_ENABLED:'false'}, {ACCEPTANCE_FLOW_ENABLED:'false'},
     {ADULT_NOTICE_VERSION:'adult-public-v1'}, {ADULT_NOTICE_VERSION:'adult-owner-pilot-21plus-v1'}, {TERMS_VERSION:'terms-private-uat-v1'},
-    {PRIVACY_VERSION:'draft-v1'}, {RATE_LIMIT_PEPPER:''}, {UAT_PRIVATE_COHORT_REQUIRED:'true'},
+    {TERMS_VERSION:'terms-beta-2026-10-20-rc1'}, {PRIVACY_VERSION:'privacy-beta-2026-10-20-rc1'}, {ADULT_NOTICE_VERSION:'adult-21plus-owner-pilot-v1'}, {BETA_INVITATION_REGISTRATION_ENABLED:'true'}, {PRIVACY_VERSION:'draft-v1'}, {RATE_LIMIT_PEPPER:''}, {UAT_PRIVATE_COHORT_REQUIRED:'true'},
   ]) assert.equal(publicRegistrationEnabled({...env,...patch}),false,JSON.stringify(patch));
   assert.equal(publicRegistrationEnabled({NEW_ACCOUNT_REGISTRATION_ENABLED:'true'}),true,'legacy isolated test fixture');
 });
@@ -164,4 +164,66 @@ test('a prior 18+ declaration cannot satisfy the new 21+ notice, and known age h
     assert.equal(held.status,403);assert.equal((await held.json()).code,'age_safety_review_required');
     assert.equal(one(db,'account_acceptances'),0);
   } finally {globalThis.fetch=original;db.close();}
+});
+
+test('all three public OAuth providers enforce 21+ admission and only save declared evidence', async()=>{
+  const db=new TestD1({throughMigration:'0021_eligibility_review_requests.sql'});
+  const env={...qualified(db),OAUTH_ENABLED_PROVIDERS:'line,google,facebook',FACEBOOK_EMAIL_ENABLED:'false',LINE_EMAIL_ENABLED:'false'};
+  const original=globalThis.fetch;
+  const {base64Url}=await import('../functions/_lib/crypto.js');
+  const keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  const jwk=await crypto.subtle.exportKey('jwk',keys.publicKey); jwk.kid='public-admission-synthetic';
+  const encode=x=>base64Url(new TextEncoder().encode(JSON.stringify(x)));
+  try {
+    const config=await (await onRequest({env,request:new Request('https://chatgun.pages.dev/api/auth/config')})).json();
+    assert.deepEqual(config.oauthProviders,['line','google','facebook']);
+    assert.equal(config.publicAgeDeclarationRequired,true);
+    let count=0;
+    for(const provider of ['line','google','facebook']) {
+      for(const confirmedAdult of [false,true]) {
+        globalThis.fetch=async input=>{
+          assert.match(String(input),/turnstile\/v0\/siteverify/);
+          return Response.json({success:true,hostname:'chatgun.pages.dev',action:'auth_start'});
+        };
+        const started=await onRequest({env,request:jsonRequest('/api/auth/oauth/'+provider+'/start',{confirmedAdult,turnstileToken:'synthetic-token'})});
+        assert.equal(started.status,200,await started.clone().text());
+        const authorization=new URL((await started.json()).authorizationUrl);
+        const state=authorization.searchParams.get('state'),nonce=authorization.searchParams.get('nonce');
+        const subject=provider+'-'+String(confirmedAdult);
+        let idToken;
+        if(provider==='google'){
+          const header=encode({alg:'RS256',kid:jwk.kid});
+          const payload=encode({iss:'https://accounts.google.com',aud:env.GOOGLE_CLIENT_ID,sub:subject,nonce,iat:stamp,exp:stamp+300,email:subject+'@example.test',email_verified:true,name:'Synthetic'});
+          const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',keys.privateKey,new TextEncoder().encode(header+'.'+payload));
+          idToken=header+'.'+payload+'.'+base64Url(signature);
+        }
+        globalThis.fetch=async input=>{
+          const u=String(input);
+          if(u==='https://api.line.me/oauth2/v2.1/token')return Response.json({access_token:'synthetic-access',id_token:'synthetic-id'});
+          if(u==='https://api.line.me/oauth2/v2.1/verify')return Response.json({iss:'https://access.line.me',aud:env.LINE_CLIENT_ID,nonce,exp:stamp+300,iat:stamp,sub:subject,name:'Synthetic'});
+          if(u==='https://oauth2.googleapis.com/token')return Response.json({access_token:'synthetic-access',id_token:idToken});
+          if(u==='https://www.googleapis.com/oauth2/v3/certs')return Response.json({keys:[jwk]});
+          if(u.endsWith('/oauth/access_token'))return Response.json({access_token:'synthetic-access'});
+          if(u.includes('/debug_token?'))return Response.json({data:{is_valid:true,app_id:env.FACEBOOK_CLIENT_ID,user_id:subject,expires_at:stamp+300}});
+          if(u.includes('/me?'))return Response.json({id:subject,name:'Synthetic',email:'ignored@example.test'});
+          throw Error('Unexpected provider request');
+        };
+        const declaration=cookieValue(started,AGE_DECLARATION_COOKIE);
+        const callback=await onRequest({env,request:new Request('https://chatgun.pages.dev/api/auth/oauth/'+provider+'/callback?state='+encodeURIComponent(state)+'&code=synthetic-code',{headers:{cookie:cookieHeader(state,declaration)}})});
+        if(!confirmedAdult){
+          assert.match(callback.headers.get('location'),/age_confirmation_required/);
+        }else{
+          assert.equal(callback.headers.get('location'),'/acceptance');
+          count++;
+        }
+        assert.equal(one(db,'users'),count);
+        assert.equal(one(db,'age_assurance_events'),count);
+        assert.equal(one(db,'account_acceptances'),0);
+      }
+    }
+    const rows=db.database.prepare('SELECT provider, provider_email, email_verified FROM identities ORDER BY provider').all();
+    assert.deepEqual(rows.map(r=>r.provider),['facebook','google','line']);
+    assert.equal(rows[0].provider_email,null);assert.equal(rows[2].provider_email,null);
+    assert.equal(rows[1].email_verified,1);
+  }finally{globalThis.fetch=original;db.close()}
 });
