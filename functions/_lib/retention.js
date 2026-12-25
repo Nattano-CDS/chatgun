@@ -137,8 +137,10 @@ const CLEANUP_TARGETS = [
   {
     name: "revokedAgeAssurance",
     sql: `DELETE FROM age_assurance_events WHERE rowid IN (
-      SELECT rowid FROM age_assurance_events
-      WHERE revoked_at IS NOT NULL AND revoked_at <= ? LIMIT ?
+      SELECT rowid FROM age_assurance_events AS assurance
+      WHERE revoked_at IS NOT NULL AND revoked_at <= ?
+        AND NOT EXISTS (SELECT 1 FROM member_profiles p WHERE p.age_assurance_id = assurance.id)
+      LIMIT ?
     )`,
     values: (now, limit) => [now - REVOKED_SESSION_GRACE_SECONDS, limit],
   },

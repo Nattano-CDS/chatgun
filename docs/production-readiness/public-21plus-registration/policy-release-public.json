@@ -1,10 +1,10 @@
 {
   "scope": "public-21plus-line-google-account-only",
-  "ownerApproved": false,
-  "qualifiedReviewConfirmedByOwner": false,
+  "ownerApproved": true,
+  "qualifiedReviewConfirmedByOwner": true,
   "retentionAndIncidentResponseConfirmedByOwner": false,
-  "confirmationSource": null,
-  "effectiveDate": null,
+  "confirmationSource": "Owner explicitly confirmed review by a knowledgeable legal/data-privacy reviewer and approved these four exact HTML pages in conversation on 2026-12-25 (Asia/Bangkok). This is the owner’s confirmation, not an independent legal certification by tooling.",
+  "effectiveDate": "2026-12-25",
   "timezone": "Asia/Bangkok",
   "versions": {
     "adultNotice": "adult-public-21plus-v1",
@@ -19,5 +19,6 @@
     "privacy.html": "34795a0a013217f4369be78d6c1394fd5b8d1b7fc664f2190cfc8e517f06715c",
     "data-deletion.html": "3644bf01e5485a6f7e6bf15a981825f4bc09f5b2fa61f4a0d36b1eb397ed4104"
   },
-  "note": "Draft review receipt. No public publication or activation authorization has been recorded; proposed text assumes verified operational controls."
+  "note": "Owner and qualified review confirmed; actual retention, monitored incident response, provider smoke tests and public activation remain pending.",
+  "effectiveCondition": "Not before the approved date; upon publication of the reviewed account-only release after operational readiness."
 }

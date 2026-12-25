@@ -1,0 +1,53 @@
+{
+  "scope": "ChatGun Production only, schema 21; no UAT/Preview/PiggyPrice changes",
+  "status": "PREPARED_DISABLED_NOT_DEPLOYED",
+  "approval": {
+    "primaryOperatorConfirmedByOwner": true,
+    "backupOperatorConfirmed": false,
+    "alertDestinationConfirmed": false,
+    "schedulesAndEnableAuthorized": false
+  },
+  "exactFilesSha256": {
+    "wrangler.public-privacy-cleanup-disabled.jsonc": "8c39384d2f48e5bc227e708a107fb0f15f616ad8dfe7d8804d930eec7a3d3f54",
+    "wrangler.public-media-cleanup-disabled.jsonc": "cfae7a7678dae34d6da8a5dfaeb6ea93fc8c635d31f977335429ee9c78bff392",
+    "workers/privacy-cleanup.js": "a67488ff768e4dbfa0cdeeedb19bb29fef25640076ee6a673a920ee037eabb31",
+    "workers/media-cleanup.js": "9683f18b9f441429b54157a1a026fb6b0a6708e21a18c054b814521eb9458b85",
+    "functions/_lib/retention.js": "9ba6b55ab77a617ab42f48ccea4f470780b27b7e12c57a8fbfe3eaccfa566c4a",
+    "functions/_lib/cloudflare-admin-session.js": "f7b2807863292a73b0537c55f1c43b002a60abe4ebb03c35cdfe78a2ab82ebd0"
+  },
+  "proposedSchedules": {
+    "privacy": {
+      "utcCron": "20 12 * * *",
+      "bangkok": "19:20 daily"
+    },
+    "media": {
+      "utcCron": "*/15 12-14 * * *",
+      "bangkok": "every 15 minutes 19:00\u201321:45"
+    }
+  },
+  "preflight": [
+    "Read back current schema and foreign key status without reading individual member records",
+    "Check existing account cron quota and Free plan; never upgrade or alter other workers",
+    "Deploy with exact enable flags false, crons [], workers_dev/preview_urls false, verified D1/R2 bindings",
+    "Verify aggregate queue and worker log monitoring before requesting enablement",
+    "Enable only exact reviewed schedules if no errors, paid services or scope drift"
+  ],
+  "alerts": [
+    "Worker invocation failures",
+    "privacy_cleanup_attention (foreign key violation)",
+    "media_cleanup_attention (failed, exhausted, oldest due items older than 24 hours)",
+    "unexpected deletion-count deviation (> approved batch or abnormal trend)"
+  ],
+  "safety": [
+    "Retain revoked age assurance when referenced by a profile to avoid foreign key failure and preserve historical evidence",
+    "Production media batch size 8; isolate legacy active objects from queue deletion",
+    "Logs contain aggregate counts only; no object keys, credentials or personal data",
+    "If alert channel or cron quota is unavailable, keep public signup and cleanup activation closed; do not change other projects"
+  ],
+  "evidence": {
+    "localCleanupTestsPassed": 17,
+    "localCleanupTestsFailed": 0,
+    "productionWorkersPresentOn2026-12-25": false,
+    "productionMutations": 0
+  }
+}

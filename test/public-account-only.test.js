@@ -90,6 +90,7 @@ test('public policy build approval is separate and pinned to exact reviewed docu
   const receipt=JSON.parse(readFileSync(join(PUBLIC_ACCOUNT_POLICY_DIR,'policy-release-public.json'),'utf8'));
   if(receipt.ownerApproved!==true) assert.throws(()=>approvedPublicAccount(),/Public policy owner approval is required/);
   else if(receipt.qualifiedReviewConfirmedByOwner!==true) assert.throws(()=>approvedPublicAccount(),/Qualified policy review confirmation is required/);
+  else if(receipt.retentionAndIncidentResponseConfirmedByOwner!==true) assert.throws(()=>approvedPublicAccount(),/Retention and incident response confirmation is required/);
   // Independently assert that the checked-in manifest describes the exact source
   // files, including while it remains a draft.
   const {createHash}=await import('node:crypto');

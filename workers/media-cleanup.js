@@ -1,5 +1,8 @@
 const BATCH_SIZE = 100;
 const MAX_ATTEMPTS = 10;
+// Production free-tier runs are deliberately smaller than legacy isolated
+// batches; keep headroom for D1/R2 subrequests and monitor backlog.
+const PRODUCTION_BATCH_SIZE = 8;
 
 function unixTime() {
   return Math.floor(Date.now() / 1000);
@@ -14,6 +17,7 @@ export async function drainMediaDeletionQueue(env, timestamp = unixTime(), {obje
   if (!env.DB || !env.MEDIA) throw new Error("missing_staging_bindings");
   if(objectKeys!==undefined&&(!Array.isArray(objectKeys)||objectKeys.length>100||objectKeys.some(k=>typeof k!=='string'||!k||k.length>1024)))throw new Error('invalid_cleanup_scope');
   const scope=objectKeys===undefined?'':` AND object_key IN (${objectKeys.map(()=>'?').join(',')||'NULL'})`;
+  const batchSize = env.DEPLOYMENT_ENVIRONMENT === 'production' ? PRODUCTION_BATCH_SIZE : BATCH_SIZE;
   const exhaustedBefore = await env.DB.prepare(`
     SELECT COUNT(*) count FROM media_deletion_queue
     WHERE completed_at IS NULL AND attempts >= ?
@@ -23,7 +27,7 @@ export async function drainMediaDeletionQueue(env, timestamp = unixTime(), {obje
     WHERE completed_at IS NULL AND next_attempt_at <= ? AND attempts < ?
       AND (processing_nonce IS NULL OR lease_until<=?) ${scope}
     ORDER BY created_at, object_key LIMIT ?
-  `).bind(timestamp, MAX_ATTEMPTS,timestamp,...objectKeys||[], BATCH_SIZE).all();
+  `).bind(timestamp, MAX_ATTEMPTS,timestamp,...objectKeys||[], batchSize).all();
   let completed = 0;
   let failed = 0;
   for (const row of due.results || []) {
@@ -80,8 +84,18 @@ export async function drainMediaDeletionQueue(env, timestamp = unixTime(), {obje
 export default {
   async scheduled(_controller, env, context) {
     context.waitUntil((async () => {
-      const result = await drainMediaDeletionQueue(env);
+      if (env.MEDIA_CLEANUP_ENABLED !== 'true') return;
+      const now = unixTime();
+      const result = await drainMediaDeletionQueue(env, now);
       console.log(JSON.stringify({ event: "media_cleanup", ...result }));
+      if (env.DEPLOYMENT_ENVIRONMENT === 'production') {
+        const overdue = await env.DB.prepare(`
+          SELECT COUNT(*) count FROM media_deletion_queue
+          WHERE completed_at IS NULL AND next_attempt_at <= ? AND created_at <= ?
+        `).bind(now,now-86400).first();
+        const counts = { failed:result.failed, exhausted:result.exhausted, overdue:Number(overdue?.count||0) };
+        if (Object.values(counts).some(count=>count>0)) console.error(JSON.stringify({event:"media_cleanup_attention",...counts}));
+      }
     })());
   },
 };

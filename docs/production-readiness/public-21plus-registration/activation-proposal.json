@@ -1,7 +1,7 @@
 {
   "apply": false,
   "scope": "public-21plus-account-admission-only",
-  "reviewStatus": "draft-not-approved",
+  "reviewStatus": "owner-and-qualified-policy-review-confirmed-operations-pending",
   "versionIds": {
     "adultNotice": "adult-public-21plus-v1",
     "terms": "terms-public-v1",
@@ -9,8 +9,8 @@
     "beta": "beta-public-21plus-v1"
   },
   "requiredEvidence": {
-    "publicPolicyExactFileReview": false,
-    "qualifiedReviewConfirmedByOwner": false,
+    "publicPolicyExactFileReview": true,
+    "qualifiedReviewConfirmedByOwner": true,
     "providerConsoleChecks": {
       "line": "currently enabled",
       "google": "production callback verified; External / In production as of 2026-12-25 (project-wide, no UAT/Preview site configuration changed; actual consent flow pending)",

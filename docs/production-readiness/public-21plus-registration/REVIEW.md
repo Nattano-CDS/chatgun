@@ -1,5 +1,5 @@
 # ChatGun — Public 21+ Social Login release review (25 December 2026)
-**DRAFT / NOT APPROVED FOR PUBLICATION OR ACTIVATION.** This packet is not a deployment configuration. The existing LINE-only owner-pilot publication and its approval remain unchanged.
+**OWNER POLICY REVIEW CONFIRMED; OPERATIONAL READINESS AND ACTIVATION PENDING.** This packet is not a deployment configuration. On 25 December 2026 the owner explicitly confirmed review by a knowledgeable legal/data-privacy reviewer and approved the four exact candidate pages; the owner identified themself as primary operator. Backup/alert channel, cleanup schedules and verification remain pending. The existing LINE-only owner-pilot publication and its approval remain unchanged.
 
 ## Owner-requested scope
 - Public self-service registration for people aged 21 or older, and login via LINE and Google in this release. Facebook remains deferred pending Meta business verification and provider-specific testing; it must not be displayed as available in this wave.
@@ -10,7 +10,7 @@
 
 ## Exact documents and release guard
 - The four deliverable candidate pages are under [policies/](./policies/): [21+ notice](./policies/beta-notice.html), [terms](./policies/terms.html), [privacy](./policies/privacy.html), [deletion](./policies/data-deletion.html). The descriptions below are review notes, superseded by those exact HTML files where details differ.
-- The candidate file hashes and unapproved status are recorded separately in [policy-release-public.json](./policy-release-public.json). The new `public-21plus-account` build mode checks exact hashes, public-only scope, actual owner and qualified review confirmation, retention/incident response and effective date. It does not copy or relabel the approved owner-pilot receipt.
+- The candidate file hashes and partial approval status are recorded separately in [policy-release-public.json](./policy-release-public.json). The new `public-21plus-account` build mode checks exact hashes, public-only scope, actual owner and qualified review confirmation, retention/incident response and effective date. It does not copy or relabel the approved owner-pilot receipt.
 - [Launch and verification plan](./LAUNCH.md) describes the staged Production-only activation. Do not enable registration before the closed-gate provider smoke tests and all required review/evidence.
 
 ## Proposed public notice (Thai)
@@ -38,7 +38,7 @@ ChatGun เปิดให้ผู้มีอายุ 21 ปีบริบ�
 ผู้ใช้ขอลบบัญชีผ่านหน้าบัญชีโดยยืนยันตัวตนล่าสุด หรือแจ้งผ่านช่องทางผู้ดำเนินการโดยไม่ส่งรหัสผ่าน/OTP/token การลบบัญชี ChatGun แยกจากการเพิกถอนสิทธิ์กับ LINE หรือ Google ระบบปิดการเข้าถึงและเพิกถอนเซสชันจากคำขอที่ยืนยันสำเร็จก่อน การลบไฟล์จริงและข้อมูลสำรองอาจเสร็จต่างเวลากัน ไม่รับรองกรอบเวลาที่ไม่ได้ตรวจสอบ การกู้คืนสำเนาต้องคำนึงถึงคำขอลบเดิม [ผู้ดำเนินการต้องยืนยันรอบ cleanup, ระยะเวลาเก็บข้อมูลและการรับคำขอ, ข้อยกเว้น, วิธีติดตามคิวและสำรองก่อนเผยแพร่]
 
 ## Technical/operational preflight
-- Proposed version IDs: adult-public-21plus-v1, terms-public-v1, privacy-public-v1, beta-public-21plus-v1. Exact published content must be reviewed and hashed; do not claim approval of this draft. Existing policy-release.json is restricted to line-owner-pilot and MUST NOT be relabelled as public approval.
+- Proposed version IDs: adult-public-21plus-v1, terms-public-v1, privacy-public-v1, beta-public-21plus-v1. The owner confirmed qualified review of the exact four candidate HTML files on 25 December 2026. Verify their hashes before building; do not claim the remaining operational approvals. Existing policy-release.json is restricted to line-owner-pilot and MUST NOT be relabelled as public approval.
 - Google Cloud project ChatGun: distinct Production client, correctly registered https://chatgun.social/api/auth/oauth/google/callback. On 25 December 2026, the Google console showed **External / In production** after publishing the OAuth project. This is project-wide (includes separate Preview/UAT client IDs); no website UAT/Preview configuration was changed. OAuth console publication alone does not enable ChatGun signups or prove real-provider end-to-end behavior. Verify actual consent flow.
 - Facebook Production app is linked to the business portfolio also used by PiggyPrice. Meta publication remains blocked by outstanding business verification; no business registration documents were available. Keep Facebook disabled and do not change PiggyPrice or reuse its app ID. Treat any future Facebook launch as a separate review.
 - LINE existing login stays enabled. Verify actual LINE and Google callbacks and identity linking with consenting owner/test users, not production users' credentials. Never fabricate successful real-provider tests.
