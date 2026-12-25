@@ -1,11 +1,11 @@
 {
   "scope": "public-21plus-line-google-social-core-text-only",
-  "ownerApproved": false,
-  "qualifiedReviewConfirmedByOwner": false,
-  "retentionAndIncidentResponseConfirmedByOwner": false,
+  "ownerApproved": true,
+  "qualifiedReviewConfirmedByOwner": true,
+  "retentionAndIncidentResponseConfirmedByOwner": true,
   "timezone": "Asia/Bangkok",
-  "confirmationSource": null,
-  "effectiveDate": null,
+  "confirmationSource": "Owner confirmed on 2026-12-25 via ChatGPT question call_2299c2d946194066b890d7971733207a: ตรวจทานแล้วจริง อนุมัติและพร้อมดูแลเอง. Approval refers to the four exact policy files in PR #53 at 2dcf2ea093e1955a3991fdbb15f142cb37b613a6 and the LINE + Google 21+ text-social scope; manual Admin responsibility reconfirmed. No independent reviewer identity or real Production social test asserted.",
+  "effectiveDate": "2026-12-25",
   "versions": {
     "adultNotice": "adult-public-21plus-social-v1",
     "terms": "terms-public-social-v1",

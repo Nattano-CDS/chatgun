@@ -60,7 +60,21 @@ test('new policy is required for discovery and contacts; friends may message but
   assert.equal((await call(env,path('messages?target=alice'),b)).status,403);
  }finally{db.close();}
 });
-test('exact social policy draft cannot be used to create an approved production artifact',async()=>{
- const {approvedPublicSocial}=await import('../scripts/lib/public-social-release.mjs');
- assert.throws(()=>approvedPublicSocial(),/Social policy owner approval is required/);
+test('approved social policy files are hash-pinned and a changed or unapproved receipt cannot build',async()=>{
+ const {approvedPublicSocial,PUBLIC_SOCIAL_POLICY_DIR}=await import('../scripts/lib/public-social-release.mjs');
+ const {mkdtempSync,mkdirSync,copyFileSync,writeFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const receipt=approvedPublicSocial();
+ const root=mkdtempSync(join(tmpdir(),'chatgun-social-approval-'));
+ try{
+   const dir=join(root,PUBLIC_SOCIAL_POLICY_DIR);mkdirSync(join(dir,'policies'),{recursive:true});
+   for(const file of Object.keys(receipt.files))copyFileSync(join(PUBLIC_SOCIAL_POLICY_DIR,'policies',file),join(dir,'policies',file));
+   writeFileSync(join(dir,'policy-release-social.json'),JSON.stringify({...receipt,ownerApproved:false}));
+   assert.throws(()=>approvedPublicSocial(root),/Social policy owner approval is required/);
+   writeFileSync(join(dir,'policy-release-social.json'),JSON.stringify(receipt));
+   assert.deepEqual(approvedPublicSocial(root).files,receipt.files);
+   writeFileSync(join(dir,'policies','privacy.html'),'unapproved changed text');
+   assert.throws(()=>approvedPublicSocial(root),/Approved public legal text changed/);
+ }finally{rmSync(root,{recursive:true,force:true});}
 });

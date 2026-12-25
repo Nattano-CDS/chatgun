@@ -182,6 +182,7 @@ function personCard(person, context = "near") {
     context,
     own,
     messagingEnabled: state.config.messagingEnabled,
+    publicCore: !!state.config.publicSocialCore,
     incoming: relation?.status === "pending" && relation.requested_by !== state.account.user.id,
     html: escapeHtml,
     portrait: sourcePortrait,
@@ -208,7 +209,7 @@ function renderPeople() {
   $("#people-count").textContent = people.length;
   const pages = Math.max(1, Math.ceil(people.length / 16));
   state.discoveryPage = Math.min(state.discoveryPage, pages);
-  const visible = people.slice((state.discoveryPage - 1) * 16, state.discoveryPage * 16), columns = innerWidth >= 1400 ? 4 : innerWidth <= 1100 ? 2 : 3, ad = '<div class="discovery-ad" aria-label="พื้นที่โฆษณา"><span>โฆษณา</span><small>พื้นที่โฆษณา · ยังไม่ได้เชื่อมผู้ให้บริการโฆษณา</small></div>', self = state.profile && state.profile.user_id === state.account?.user?.id ? state.profile : null, cards = [...self ? [self] : [], ...visible], empty = `<div class="empty"><h2>${state.locationFresh ? "ยังไม่พบคนที่ตรงกับการค้นหา" : "เปิดตำแหน่งเพื่อค้นหาเพื่อน"}</h2><p>${state.config?.publicSocialCore ? "ChatGun ใช้ตำแหน่งโดยประมาณ แสดงเฉพาะสมาชิกที่เปิดการค้นหา และไม่เปิดเผยพิกัดจริง" : "ChatGun ไม่แสดงพิกัดจริง และรับเฉพาะตำแหน่งที่มีความแม่นยำไม่เกิน 50 เมตร"}</p><button class="primary" data-clear-filters>ล้างตัวกรอง</button></div>`;
+  const visible = people.slice((state.discoveryPage - 1) * 16, state.discoveryPage * 16), columns = innerWidth >= 1400 ? 4 : innerWidth <= 1100 ? 2 : 3, ad = state.config?.publicSocialCore ? "" : '<div class="discovery-ad" aria-label="พื้นที่โฆษณา"><span>โฆษณา</span><small>พื้นที่โฆษณา · ยังไม่ได้เชื่อมผู้ให้บริการโฆษณา</small></div>', self = state.profile && state.profile.user_id === state.account?.user?.id ? state.profile : null, cards = [...self ? [self] : [], ...visible], empty = `<div class="empty"><h2>${state.locationFresh ? "ยังไม่พบคนที่ตรงกับการค้นหา" : "เปิดตำแหน่งเพื่อค้นหาเพื่อน"}</h2><p>${state.config?.publicSocialCore ? "ChatGun ใช้ตำแหน่งโดยประมาณ แสดงเฉพาะสมาชิกที่เปิดการค้นหา และไม่เปิดเผยพิกัดจริง" : "ChatGun ไม่แสดงพิกัดจริง และรับเฉพาะตำแหน่งที่มีความแม่นยำไม่เกิน 50 เมตร"}</p><button class="primary" data-clear-filters>ล้างตัวกรอง</button></div>`;
   $("#people-grid").innerHTML = cards.map((person, i) => `${i === columns * 2 ? ad : ""}${personCard(person)}`).join("") + (visible.length ? ad : empty), $("#people-count").title = "จำนวนสมาชิกอื่นที่ตรงตัวกรอง ไม่รวมทางลัดโปรไฟล์ของคุณ", $("#people-count").setAttribute("aria-label", `สมาชิกอื่น ${people.length} คน ไม่รวมโปรไฟล์ของคุณ`), $("#discovery-pagination").hidden = !people.length, $("#discovery-pagination").innerHTML = `<button class="secondary" data-discovery-page="${state.discoveryPage - 1}" ${state.discoveryPage === 1 ? "disabled" : ""}>ก่อนหน้า</button><span aria-live="polite">หน้า ${state.discoveryPage} / ${pages}</span><button class="secondary" data-discovery-page="${state.discoveryPage + 1}" ${state.discoveryPage === pages ? "disabled" : ""}>ถัดไป</button>`;
 }
 function renderRelationships() {
@@ -247,7 +248,7 @@ function renderRatings() {
 function fillProfile() {
   if (!state.profile) return;
   const form = $("#profile-form"), avatar = $("#profile-avatar");
-  avatar.textContent = String(state.profile.name || "N").slice(0, 1), avatar.style.background = ["#dcf5c3", "#e0e9ff", "#ffe1ca", "#f1ddff"][(state.profile.name?.charCodeAt(0) || 0) % 4], form.elements.name.value = state.profile.name || "", form.elements.gender.value = state.profile.gender || "ไม่ระบุ", form.elements.bio.value = state.profile.bio || "", form.elements.interests.value = state.profile.interests || "", $("#direct-contact-toggle").checked = state.profile.direct_messages_enabled !== 0, $("#profile-verification").disabled = !state.config.identityVerificationEnabled || !1, $("#manage-gallery").hidden = !state.config.mediaUploadEnabled, $("#view-own-profile").hidden = !state.config.mediaUploadEnabled, renderPeople();
+  avatar.textContent = String(state.profile.name || "N").slice(0, 1), avatar.style.background = ["#dcf5c3", "#e0e9ff", "#ffe1ca", "#f1ddff"][(state.profile.name?.charCodeAt(0) || 0) % 4], form.elements.name.value = state.profile.name || "", form.elements.gender.value = state.profile.gender || "ไม่ระบุ", form.elements.bio.value = state.profile.bio || "", form.elements.interests.value = state.profile.interests || "", $("#direct-contact-toggle").checked = state.profile.direct_messages_enabled !== 0, $("#profile-verification").disabled = !state.config.identityVerificationEnabled || !1, $("#manage-gallery").hidden = !state.config.mediaUploadEnabled, $("#view-own-profile").hidden = !state.config.mediaUploadEnabled && !state.config.publicSocialCore, renderPeople();
 }
 function renderBlocked() {
   $("#blocked-list").innerHTML = "<h2>ผู้ใช้ที่คุณบล็อก</h2>" + (state.blocked.length ? state.blocked.map((person) => `<div><span>${escapeHtml(person.name)}</span><button type="button" class="secondary small" data-action="unblock" data-user="${escapeHtml(person.user_id)}">เลิกบล็อก</button></div>`).join("") : "<p>ยังไม่มีผู้ใช้ที่บล็อก</p>");
@@ -294,7 +295,7 @@ function renderMediaSafety() {
   $("#moderation-notifications").innerHTML = state.moderationNotifications.length ? state.moderationNotifications.map((item) => `<p class="notification-row"><strong>${escapeHtml(notificationLabels[item.message_code] || "มีผลการดูแลสื่อ")}</strong><small>${new Date(Number(item.created_at) * 1e3).toLocaleString("th-TH")}</small>${item.read_at?'':`<button type="button" class="secondary small" data-notification-read="${escapeHtml(item.id)}">อ่านแล้ว</button>`}</p>`).join("") : '<p class="subtitle">ยังไม่มีการแจ้งผลการดูแล</p>';
 }
 async function loadMediaSafety() {
-  const [appeals, notifications] = await Promise.all([api("/api/social/media/appeals"), api("/api/social/moderation/notifications")]);
+  const [appeals, notifications] = await Promise.all([state.config.publicSocialCore ? Promise.resolve({appeals:[],appealable:[]}) : api("/api/social/media/appeals"), api("/api/social/moderation/notifications")]);
   state.mediaAppeals = appeals.appeals || [], state.appealableMedia = appeals.appealable || [], state.moderationNotifications = notifications.notifications || [], renderMediaSafety();
 }
 async function loadVerification() {
@@ -477,7 +478,7 @@ function profileContext(person, photos = []) {
   };
 }
 function openProfileSurface() {
-  $("#profile-dialog").hidden = !1, $("#app>main").inert = !0, $(".sidebar").inert = state.personRouteView === "post", document.body.dataset.memberRoute = "true", $$("#primary-nav [data-tab]").forEach((button) => button.classList.toggle("active", button.dataset.tab === "profile")), requestAnimationFrame(() => (state.personRouteView === "post" ? $(".lightbox-close") : $("#profile-dialog button"))?.focus({ preventScroll: !0 }));
+  $("#profile-dialog").hidden = !1, $("#app>main").inert = !0, $(".sidebar").inert = state.personRouteView === "post", document.body.dataset.memberRoute = "true", $$("#primary-nav [data-tab]").forEach((button) => button.classList.toggle("active", button.dataset.tab === "profile")), requestAnimationFrame(() => { if (!$("#profile-dialog").hidden && !$("#profile-dialog").contains(document.activeElement)) (state.personRouteView === "post" ? $(".lightbox-close") : $("#profile-dialog button"))?.focus({ preventScroll: !0 }); });
 }
 function closeProfileSurface({ navigate = !0 } = {}) {
   if ($("#profile-dialog").hidden) return;
@@ -734,7 +735,7 @@ function renderGalleryPost({ focusComment = !1, selection = null } = {}) {
   const c = profileContext(state.selectedPerson, state.galleryView.photos);
   $("#profile-dialog-content").innerHTML = ChatgunGallery.post({ ...c, view: state.galleryView }), state.personRouteView = "post", document.body.dataset.personRoute = "post", openProfileSurface(), $(".gallery-experience>.topbar").inert = !0, $(".gallery-experience>.page").inert = !0;
   const context = galleryFormContext();
-  if (context) context.input.value = state.galleryDrafts.get(context.key) || "";
+  if (context) { context.input.value = state.galleryDrafts.get(context.key) || ""; context.input.addEventListener("input", () => { saveGalleryDraft(context.form); syncGalleryControls(context.form); }); }
   syncGalleryControls();
   if (focusComment && context && !context.input.disabled) {
     context.input.focus({ preventScroll: !0 });
@@ -849,7 +850,7 @@ async function openChat(id) {
   }
 }
 function switchTab(tab) {
-  if (tab === "friends" && !state.config?.friendRequestsEnabled) tab = "near";
+  if ((tab === "friends" && !state.config?.friendRequestsEnabled) || (state.config?.publicSocialCore && ((tab === "reviews" && !state.config.ratingsEnabled) || (tab === "chat" && !state.config.messagingEnabled)))) tab = "near";
   closeProfileSurface(), delete document.body.dataset.ownGallery, state.activeTab = tab, document.body.dataset.activeTab = tab;
   const controls = $(".discovery-controls"), heading = $("#page-title");
   tab === "near" ? ($(".toolbar-context").append(heading), $(".toolbar").append(controls)) : ($("#discovery-control-storage").append(controls), $(".toolbar").append(heading)), heading.classList.toggle("toolbar-page", tab !== "near"), $(".toolbar")?.classList.remove("filters-open"), $("#filter-toggle")?.setAttribute("aria-expanded", "false");
@@ -955,6 +956,13 @@ async function initialize() {
       $("#radius-filter").value="5000";
       $("#location-banner p").textContent="เปิดเฉพาะเมื่อคุณต้องการให้คนใกล้เคียงค้นพบคุณ ระบบส่งเฉพาะพิกัดโดยประมาณ ไม่แสดงระยะทางจริง";
       $("#profile-verification").hidden=true;
+      $("#primary-nav [data-tab=reviews]").hidden=!state.config.ratingsEnabled;
+      $("#primary-nav [data-tab=chat]").hidden=!state.config.messagingEnabled;
+      $("#view-own-profile").textContent="ดูโปรไฟล์";
+      $("#appealable-media").hidden=true;
+      $("#media-moderation-panel .section-heading small").textContent="ความปลอดภัย";
+      $("#media-moderation-panel .section-heading h2").textContent="ผลการตรวจรายงาน";
+      $("#location-banner p").style.whiteSpace="normal";
       document.querySelectorAll('#onboarding-form textarea,#profile-form textarea,#onboarding-form input[name="interests"],#profile-form input[name="interests"]').forEach(el=>el.placeholder="ไม่ลงข้อมูลส่วนตัวที่ละเอียดอ่อน");
       document.querySelector('.rules').hidden=true;
     }
@@ -981,7 +989,7 @@ async function initialize() {
       throw error;
     }
     state.locationPublicationEnabled = state.config.publicDiscoveryEnabled && Number(state.profile.discovery_visible) === 1;
-    $("#global-status").textContent = "", delete document.body.dataset.flow, $("#social-view").hidden = !1, $("#always-on-uat-notice").hidden = !state.config.alwaysOnPrivateUat, localStorage.getItem("chatgun-notifications") === "enabled" && ($("#notification-toggle").textContent = "ปิดการแจ้งเตือนขณะเปิดแอป"), fillProfile(), await refreshSections(), await monitorLocationPermission(), resumeLocationPublication(), switchTab(state.activeTab), location.pathname === "/app/photos" && openOwnGallery(!1);
+    $("#global-status").textContent = "", delete document.body.dataset.flow, $("#social-view").hidden = !1, $("#always-on-uat-notice").hidden = !state.config.alwaysOnPrivateUat, localStorage.getItem("chatgun-notifications") === "enabled" && ($("#notification-toggle").textContent = "ปิดการแจ้งเตือนขณะเปิดแอป"), fillProfile(), await refreshSections(), await monitorLocationPermission(), resumeLocationPublication(), switchTab(state.activeTab), location.pathname === "/app/photos" && state.config.mediaUploadEnabled && openOwnGallery(!1);
     const route = routedProfile();
     if(route)await showPerson(route.user,{historyMode:'none',photo:route.photo}).catch(error=>toast(error.message,true));
     if(state.config.onlineStatusEnabled)await startOnlinePresence().catch(()=>toast('สถานะออนไลน์ยังไม่พร้อม ส่วนอื่นยังใช้งานได้',true));
@@ -1034,7 +1042,7 @@ $("#hide-discovery").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   setBusy(button, !0);
   try {
-    await api("/api/social/profile", { method: "POST", body: { action: "hide" } }), state.locationFresh = !1, state.people = [], renderPeople(), toast("ปิดการค้นหาและล้างตำแหน่งแล้ว");
+    await api("/api/social/profile", { method: "POST", body: { action: "hide" } }); await revokeLocationPublication({notifyServer:false}); toast("ปิดการค้นหาและล้างตำแหน่งแล้ว");
   } catch (error) {
     toast(error.message, !0);
   } finally {
@@ -1407,7 +1415,7 @@ document.addEventListener("click", async (event) => {
       return;
     }
     if (name === "block" || name === "unblock") {
-      if (name === "block" && !confirm("บล็อกผู้ใช้นี้และเพิกถอนสิทธิ์อัลบั้มหรือไม่?")) return;
+      if (name === "block" && !confirm(state.config.publicSocialCore ? "บล็อกผู้ใช้นี้และหยุดการติดต่อหรือไม่?" : "บล็อกผู้ใช้นี้และเพิกถอนสิทธิ์อัลบั้มหรือไม่?")) return;
       try {
         await api("/api/social/blocks", { method: "POST", body: { action: name, target: user } }), closeProfileSurface(), await Promise.all([loadPeople(), loadRelationships(), loadBlocked()]), toast(name === "block" ? "บล็อกผู้ใช้แล้ว" : "เลิกบล็อกแล้ว");
       } catch (error) {
@@ -1624,7 +1632,7 @@ window.addEventListener("popstate", (event) => {
     restoringUpload = !0, history.go(routeStep - next);
     return;
   }
-  routeStep = next, location.pathname === "/app/photos" ? openOwnGallery(!1) : delete document.body.dataset.ownGallery;
+  routeStep = next, location.pathname === "/app/photos" && state.config?.mediaUploadEnabled ? openOwnGallery(!1) : delete document.body.dataset.ownGallery;
   const route = routedProfile();
   route ? showPerson(route.user, { historyMode: "none", photo: route.photo }) : $("#profile-dialog").hidden || closeProfileSurface({ navigate: !1 });
 });

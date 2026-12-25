@@ -485,3 +485,38 @@ test("daily image quota disables only the exhausted category while chat text rem
   await expect(page.locator('#thread input[name="body"]')).toBeEnabled();
   await expect(page.locator("#thread .composer").getByRole("button", { name: "ส่ง", exact: true })).toBeEnabled();
 });
+
+test('approved public text-social shell shows the usable features without requesting closed media',async({page})=>{
+ const requests=[],writes=[];
+ page.on('request',r=>{
+  const url=new URL(r.url());
+  if(url.pathname.startsWith('/api/social/'))requests.push(url.pathname);
+  if(r.method()==='POST'&&url.pathname.startsWith('/api/social/'))writes.push(r.postDataJSON());
+ });
+ const friend={other_user_id:'friend-1',user_id:'friend-1',name:'พลอย',gender:'ไม่ระบุ',status:'accepted',requested_by:'me',direct_messages_enabled:1};
+ await page.route('**/api/social/config',r=>r.fulfill({json:{...config,publicSocialCore:true,friendRequestsEnabled:true,ratingsEnabled:false,mediaUploadEnabled:false,moderationToolsEnabled:true,onlineStatusEnabled:false}}));
+ await page.route('**/api/social/relationships',r=>r.fulfill({json:{relationships:[friend]}}));
+ await page.route('**/api/social/moderation/capabilities',r=>r.fulfill({json:{canReviewReports:false,canReviewMedia:false}}));
+ await page.route('**/api/social/discovery**',r=>r.fulfill({json:r.request().method()==='POST'?{profile:{user_id:'me',name:'นัท',discovery_visible:1}}:{locationFresh:true,people:[{...friend,distance:5000,distance_label:'ในบริเวณใกล้เคียง'}]}}));
+ await page.goto('/app/');
+ await expect(page.locator('#social-view')).toBeVisible();
+ await expect(page.locator('#app')).toHaveAttribute('aria-busy','false');
+ await expect(page.locator('#public-account-view')).toBeHidden();
+ await expect(page.locator('#primary-nav [data-tab=reviews]')).toBeHidden();
+ await expect(page.locator('#friends-nav')).toBeVisible();
+ await expect(page.locator('#section-recovery')).toBeHidden();
+ await expect(page.locator('#people-grid [data-person=friend-1]')).toBeVisible();
+ await expect(page.locator('#people-grid .discovery-ad')).toHaveCount(0);
+ await page.locator('#primary-nav [data-tab=profile]').click();
+ await expect(page.locator('#profile-form select[name=gender]')).toBeHidden();
+ await expect(page.locator('#manage-gallery')).toBeHidden();
+ await expect(page.locator('#view-own-profile')).toBeVisible();
+ await expect(page.locator('#appealable-media')).toBeHidden();
+ await page.locator('#primary-nav [data-tab=chat]').click();
+ await page.locator('[data-chat="friend-1"]').click();
+ await expect(page.locator('#thread .messages')).toContainText('สวัสดี');
+ await expect(page.locator('#thread input[type=file]')).toHaveCount(0);
+ await expect(page.locator('#thread input[name=body]')).toBeEnabled();
+ expect(requests.filter(p=>['/api/social/gallery','/api/social/ratings','/api/social/media/appeals','/api/social/verification','/api/social/chat-assets','/api/social/upload-quotas'].includes(p))).toEqual([]);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
