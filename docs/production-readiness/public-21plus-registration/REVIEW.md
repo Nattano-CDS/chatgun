@@ -1,0 +1,46 @@
+# ChatGun — Public 21+ Social Login release review (25 December 2026)
+**DRAFT / NOT APPROVED FOR PUBLICATION OR ACTIVATION.** This packet is not a deployment configuration. The existing LINE-only owner-pilot publication and its approval remain unchanged.
+
+## Owner-requested scope
+- Public self-service registration for people aged 21 or older, and login via LINE, Google, Facebook.
+- One explicit age checkbox for a new public enrolment; no date of birth. Self-declaration is not independent age verification. Existing safety holds must remain enforced.
+- OAuth, current Terms/Privacy acknowledgement, account setup and private own-account access only. Opening discovery, chat, friend requests, uploads, presence, ratings or sensitive content is out of scope. Email OTP and SMS remain off. No fake profiles and no advertising activation in this wave.
+- New public registration must not coexist with legacy invitation admission. Existing users and their data are retained; they may need to accept the new approved notice/terms/privacy. Review the impact on unused invitations before activation.
+- Keep Production D1 migration 21, the existing D1/R2 bindings, administration protection and automatic Production deployments paused. Do not modify UAT.
+
+## Proposed public notice (Thai)
+**คำชี้แจง ChatGun สำหรับผู้ใช้อายุ 21 ปีขึ้นไป — ร่างเพื่อทบทวน**
+ChatGun เปิดให้ผู้มีอายุ 21 ปีบริบูรณ์ขึ้นไปสมัครและเข้าสู่บัญชีผ่าน LINE, Google หรือ Facebook เมื่อเปิดระยะนี้ ผู้สมัครต้องกดยืนยันอายุด้วยตนเองก่อนสร้างบัญชีและยอมรับข้อกำหนดการใช้บริการและรับทราบนโยบายความเป็นส่วนตัวฉบับปัจจุบัน การยืนยันด้วยตนเองไม่ใช่การตรวจอายุโดยอิสระ ระบบบันทึกคำประกาศ รุ่นเอกสาร และเวลา ไม่เก็บวันเกิดในขั้นตอนสมัคร ห้ามผู้ที่มีอายุต่ำกว่า 21 ปีสมัครหรือใช้งาน หากระบบตรวจพบข้อสงสัยเกี่ยวกับอายุ อาจจำกัดบัญชีและขอทบทวนสิทธิ์ตามขั้นตอนที่กำหนด โดยไม่ปลดสถานะจำกัดบัญชีโดยอัตโนมัติด้วยการกดยืนยันซ้ำ
+ระยะเปิดบัญชีนี้ให้บริการสมัคร เข้าสู่ระบบ ยอมรับเอกสาร และจัดการโปรไฟล์ของตนเองเท่านั้น การค้นหาสมาชิก การส่งข้อความ การเปิดเผยตำแหน่ง สถานะออนไลน์ อัปโหลดรูป คะแนน และเนื้อหา Sensitive ยังไม่เปิดให้ใช้โดยทั่วไป การเข้าสู่ระบบผ่านรหัส OTP ทางอีเมลหรือ SMS ยังไม่เปิดใช้งาน
+
+## Proposed Terms changes (Thai)
+- ผู้ใช้ต้องมีอายุ 21 ปีบริบูรณ์ขึ้นไป ให้ข้อมูลบัญชีตามจริง และรับผิดชอบต่อการรักษาความปลอดภัยบัญชีผู้ให้บริการของตน
+- สมัครด้วย LINE, Google หรือ Facebook ไม่จำเป็นต้องมีคำเชิญในระยะเปิดบัญชีทั่วไป การเชื่อมบัญชีเพิ่มเติมต้องยืนยันสิทธิ์ในบัญชีเดิมและผ่านมาตรการความปลอดภัยของระบบ ไม่รับประกันว่าบัญชีจากคนละผู้ให้บริการจะเชื่อมกันโดยอัตโนมัติ
+- ห้ามแอบอ้าง คุกคาม หลอกลวง เผยแพร่ข้อมูลของบุคคลอื่นโดยไม่ได้รับอนุญาต ใช้ระบบอัตโนมัติเพื่อรบกวนบริการ หรือหลีกเลี่ยงมาตรการความปลอดภัย
+- ผู้ใช้สามารถขอทบทวนข้อจำกัดบัญชีหรือขอความช่วยเหลือผ่านช่องทางติดต่อผู้ดำเนินการที่แสดงบนเว็บไซต์ ผู้ดูแลหลักมีเวลาตรวจ 19.00–22.00 น. ตามเวลาไทย ไม่มีการรับรองบริการเฝ้าระวังหรือตอบกลับฉุกเฉินตลอด 24 ชั่วโมง
+- ฟีเจอร์สังคมอื่น ๆ ที่ยังปิดจะต้องได้รับอนุมัติและแจ้งขอบเขตเพิ่มเติมก่อนเปิด ไม่ควรใส่ข้อมูลที่ไม่จำเป็นหรือข้อมูลของบุคคลอื่นในโปรไฟล์
+
+## Proposed Privacy changes (Thai)
+- ผู้ดำเนินการและช่องทางติดต่อให้ใช้ข้อมูลเดิมที่ยืนยันไว้ในนโยบายปัจจุบัน และตรวจสอบความถูกต้องก่อนเผยแพร่
+- ChatGun รับรหัสบัญชีจากผู้ให้บริการ ชื่อ รูปโปรไฟล์ และอีเมลเท่าที่สิทธิ์ที่อนุมัติอนุญาต Google ขอ openid, email และ profile; Facebook ขอ public_profile โดยไม่ขออีเมล; LINE ขอ openid และ profile โดยไม่ขออีเมล ไม่ใช้ข้อมูลอีเมลที่ไม่ได้รับการยืนยันในการเชื่อมบัญชีอัตโนมัติ
+- ข้อมูลการยืนยันอายุ รุ่นเอกสาร เวลายอมรับ บัญชีและโปรไฟล์ ข้อมูลเซสชัน/CSRF ในรูปแบบแฮช กระบวนการ OAuth ตัวระบุเครือข่ายในรูปแบบแฮช และข้อมูลจำกัดคำขอ ใช้เพื่อให้บริการบัญชี ป้องกันการเข้าถึงที่ไม่ได้รับอนุญาต และรองรับการจัดการบัญชี ระบบ Turnstile ของ Cloudflare ใช้เพื่อตรวจสอบความปลอดภัย
+- การจัดการข้อมูลโดย Google, Meta, LINE และ Cloudflare เป็นไปตามการกำหนดค่าที่ตรวจสอบแล้ว และอาจมีการประมวลผลข้ามประเทศ ไม่อ้างว่าข้อมูลทั้งหมดอยู่ในประเทศไทย
+- การสมัครระยะนี้ไม่เก็บวันเกิด การเก็บข้อมูลที่อาจเผยข้อมูลอ่อนไหว เช่น ตัวเลือกเพศ/รสนิยมและข้อความประวัติส่วนตัว ต้องจำกัดให้จำเป็นโดยมีการทบทวนเฉพาะก่อนเปิดทั่วไป [ต้องกำหนดรายละเอียด/ปรับแบบฟอร์มและ API หากจำเป็น]
+- ไม่เปิดโหมดที่ทำให้ผู้ใช้คนอื่นค้นพบโปรไฟล์ แชท อัปโหลดรูป แสดงตำแหน่งหรือสถานะออนไลน์ในระยะนี้ การดำเนินงานเกี่ยวกับการเก็บรักษาข้อมูล การลบ สำรองข้อมูล สิทธิของเจ้าของข้อมูล และช่องทางร้องเรียนต้องตรวจสอบและเติมรายละเอียดจริงก่อนประกาศใช้ [รอทบทวน]
+- Email/SMS OTP, advertising tracking, sensitive content and additional public social features are outside this activation scope.
+
+## Proposed deletion notice (Thai)
+ผู้ใช้ขอลบบัญชีผ่านหน้าบัญชีโดยยืนยันตัวตนล่าสุด หรือแจ้งผ่านช่องทางผู้ดำเนินการโดยไม่ส่งรหัสผ่าน/OTP/token การลบบัญชี ChatGun แยกจากการเพิกถอนสิทธิ์กับ LINE, Google หรือ Facebook ระบบปิดการเข้าถึงและเพิกถอนเซสชันจากคำขอที่ยืนยันสำเร็จก่อน การลบไฟล์จริงและข้อมูลสำรองอาจเสร็จต่างเวลากัน ไม่รับรองกรอบเวลาที่ไม่ได้ตรวจสอบ การกู้คืนสำเนาต้องคำนึงถึงคำขอลบเดิม [ผู้ดำเนินการต้องยืนยันรอบ cleanup, ระยะเวลาเก็บข้อมูลและการรับคำขอ, ข้อยกเว้น, วิธีติดตามคิวและสำรองก่อนเผยแพร่]
+
+## Technical/operational preflight
+- Proposed version IDs: adult-public-21plus-v1, terms-public-v1, privacy-public-v1, beta-public-21plus-v1. Exact published content must be reviewed and hashed; do not claim approval of this draft. Existing policy-release.json is restricted to line-owner-pilot and MUST NOT be relabelled as public approval.
+- Google Cloud project ChatGun: distinct Production client, correctly registered https://chatgun.social/api/auth/oauth/google/callback; OAuth audience observed **External / Testing**. Publishing applies at project level (includes separate Preview/UAT clients). Confirm intended effect, publish only once the public notice is ready; verify brand/audience and actual consent flow.
+- Facebook Production credential bindings exist in Cloudflare; Meta developer console requires account sign-in. Verify exact app, live/public access, https://chatgun.social/api/auth/oauth/facebook/callback, public_profile permission and actual token exchange. Do not enable additional email permissions. Do not rotate existing provider secrets unnecessarily.
+- LINE existing login stays enabled. Verify actual LINE, Google and Facebook callbacks and identity linking with consenting owner/test users, not production users' credentials. Never fabricate successful real-provider tests.
+- Synthetic D1 schema-21 focused auth/regression tests passed locally (39 tests), including all three provider callback mocks with refusal without 21+ declaration, acceptance pending after valid declaration, no Facebook/LINE email collection, prior-policy rejection and invitation exclusion. This is not real provider E2E and not CI signoff; broader partial local checkout lacks several UAT files, so full GitHub workflows remain necessary.
+- Before public activation: verify owner/qualified review of exact new policy documents, effective date, lawful handling of profile options, account deletion/retention & incident response capacity; release an independently tested public-policy artifact; validate the public flag sequence and rollback.
+- Keep production social features closed and run security, desktop/mobile, all provider and registration smoke tests. If any provider is not ready, do not falsely advertise it.
+- Production is currently unchanged (LINE-only, invitation admission, public registration false). No provider permission, setting, data, or deployment was modified by this review packet.
+
+## Read-only proposed activation flags (NOT TO APPLY)
+See activation-proposal.json. Actual application requires approval and verification of current live configuration. Revert provider allowlist and close public registration first if a fault occurs; preserve real member records and accepted evidence. Do not roll back to a policy/version combination that misrepresents the scope accepted by real members.

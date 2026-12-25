@@ -1,0 +1,52 @@
+{
+  "apply": false,
+  "scope": "public-21plus-account-admission-only",
+  "reviewStatus": "draft-not-approved",
+  "versionIds": {
+    "adultNotice": "adult-public-21plus-v1",
+    "terms": "terms-public-v1",
+    "privacy": "privacy-public-v1",
+    "beta": "beta-public-21plus-v1"
+  },
+  "requiredEvidence": {
+    "publicPolicyExactFileReview": false,
+    "qualifiedReviewConfirmedByOwner": false,
+    "providerConsoleChecks": {
+      "line": "currently enabled",
+      "google": "production callback verified; external testing",
+      "facebook": "developer login pending"
+    },
+    "genuineProviderSmokeTests": false,
+    "profileDataMinimizationVerified": false,
+    "productionRetentionAndIncidentResponseVerified": false,
+    "fullExactCommitCI": false
+  },
+  "proposedProductionVariables": {
+    "OAUTH_LOGIN_ENABLED": "true",
+    "OAUTH_ENABLED_PROVIDERS": "line,google,facebook",
+    "ADULT_NOTICE_VERSION": "adult-public-21plus-v1",
+    "TERMS_VERSION": "terms-public-v1",
+    "PRIVACY_VERSION": "privacy-public-v1",
+    "PUBLIC_21_PLUS_DECLARATION_ENABLED": "true",
+    "PUBLIC_21_PLUS_REGISTRATION_APPROVED": "true",
+    "NEW_ACCOUNT_REGISTRATION_ENABLED": "true",
+    "BETA_INVITATION_REGISTRATION_ENABLED": "false",
+    "ACCEPTANCE_FLOW_ENABLED": "true",
+    "ADULT_ONBOARDING_ENABLED": "true",
+    "SOCIAL_APP_ENABLED": "true",
+    "FACEBOOK_EMAIL_ENABLED": "false",
+    "LINE_EMAIL_ENABLED": "false",
+    "EMAIL_OTP_ENABLED": "false",
+    "MOBILE_OTP_ENABLED": "false",
+    "PUBLIC_DISCOVERY_ENABLED": "false",
+    "FRIEND_REQUESTS_ENABLED": "false",
+    "MESSAGING_ENABLED": "false",
+    "MEDIA_UPLOAD_ENABLED": "false",
+    "PRESENCE_ENABLED": "false",
+    "RATINGS_ENABLED": "false",
+    "SENSITIVE_CONTENT_ENABLED": "false",
+    "IDENTITY_VERIFICATION_ENABLED": "false",
+    "DEMO_MODE_ENABLED": "false"
+  },
+  "preserve": "all other production variables, encrypted bindings, D1 schema 21, R2, Cloudflare Access, automatic deployment pause; do not apply from this file"
+}

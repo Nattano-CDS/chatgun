@@ -33,7 +33,15 @@ export function publicRegistrationEnabled(env) {
   if (environment(env) !== 'production') return true;
   if (!enabled(env.PUBLIC_21_PLUS_REGISTRATION_APPROVED)) return false;
   const versions = requiredAcceptanceVersions(env);
-  return !Object.values(versions).some(v => /(?:owner[-_ ]?pilot|private[-_ ]?uat|single[-_ ]?operator|preview|uat)/iu.test(v));
+  // All three documents must be explicitly public policy versions. Merely
+  // changing the age-notice label cannot authorize old owner-pilot terms.
+  // Invitation-based admission must be switched off for the public phase;
+  // otherwise a legacy invite could avoid the public age-declaration step.
+  if (enabled(env.BETA_INVITATION_REGISTRATION_ENABLED)) return false;
+  return /^adult-public-21plus-[a-z0-9][a-z0-9.-]*$/iu.test(versions.adultNotice)
+    && /^terms-public-[a-z0-9][a-z0-9.-]*$/iu.test(versions.terms)
+    && /^privacy-public-[a-z0-9][a-z0-9.-]*$/iu.test(versions.privacy)
+    && !Object.values(versions).some(v => /(?:owner[-_ ]?pilot|private[-_ ]?uat|single[-_ ]?operator|preview|uat)/iu.test(v));
 }
 
 const msg = (request, state, version, issuedAt) =>
