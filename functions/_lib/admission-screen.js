@@ -1,4 +1,4 @@
-// 18+ self-declaration for public OAuth admission. Not independent age proof.
+// 21+ self-declaration for public OAuth admission. Not independent age proof.
 import { constantTimeEqual, hmac } from './crypto.js';
 import { cookie, parseCookies } from './http.js';
 import { requiredAcceptanceVersions } from './acceptance.js';
@@ -9,12 +9,18 @@ const enabled = value => String(value || '').trim().toLowerCase() === 'true';
 const environment = env => String(env.DEPLOYMENT_ENVIRONMENT || '').trim().toLowerCase();
 
 export function adultDeclarationRequired(env) {
-  return environment(env) === 'production' || enabled(env.PUBLIC_18_PLUS_DECLARATION_ENABLED);
+  return environment(env) === 'production' || enabled(env.PUBLIC_21_PLUS_DECLARATION_ENABLED) || enabled(env.PUBLIC_18_PLUS_DECLARATION_ENABLED);
 }
 
 function noticeVersion(env) {
   try { return requiredAcceptanceVersions(env)?.adultNotice || null; }
   catch { return null; }
+}
+
+// The current public notice must expressly encode the 21+ rule. Old 18+
+// declarations are never relabelled as 21+ or silently reused.
+export function adultNoticeMinimumAge(version) {
+  return /(?:^|[-_])21(?:plus|[-_]plus)(?:[-_]|$)/iu.test(String(version || '')) ? 21 : 18;
 }
 
 export function publicRegistrationEnabled(env) {
@@ -23,15 +29,15 @@ export function publicRegistrationEnabled(env) {
   // Keep historical isolated test fixtures working. A Production release always
   // requires a separate, expressly qualified release and public policy versions.
   if (!adultDeclarationRequired(env)) return !enabled(env.PUBLIC_AGE_SCREENING_ENABLED);
-  if (!enabled(env.PUBLIC_18_PLUS_DECLARATION_ENABLED) || !noticeVersion(env) || !env.RATE_LIMIT_PEPPER) return false;
+  if (!enabled(env.PUBLIC_21_PLUS_DECLARATION_ENABLED) || adultNoticeMinimumAge(noticeVersion(env)) !== 21 || !env.RATE_LIMIT_PEPPER) return false;
   if (environment(env) !== 'production') return true;
-  if (!enabled(env.PUBLIC_18_PLUS_REGISTRATION_APPROVED)) return false;
+  if (!enabled(env.PUBLIC_21_PLUS_REGISTRATION_APPROVED)) return false;
   const versions = requiredAcceptanceVersions(env);
   return !Object.values(versions).some(v => /(?:owner[-_ ]?pilot|private[-_ ]?uat|single[-_ ]?operator|preview|uat)/iu.test(v));
 }
 
 const msg = (request, state, version, issuedAt) =>
-  `chatgun-adult-declaration-v1:${new URL(request.url).origin}:${state}:${version}:${issuedAt}`;
+  `chatgun-adult-21plus-declaration-v2:${new URL(request.url).origin}:${state}:${version}:${issuedAt}`;
 
 export function clearAgeDeclaration() {
   return cookie(AGE_DECLARATION_COOKIE, '', 0);

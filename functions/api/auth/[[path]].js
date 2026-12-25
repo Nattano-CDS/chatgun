@@ -1,6 +1,6 @@
 import { constantTimeEqual, hmac, randomOtp, randomToken, safeUuid, sha256 } from "../../_lib/crypto.js";
 import { enabledOAuthProviders } from "../../_lib/oauth-provider-gates.js";
-import { adultDeclarationRequired, ageDeclarationCookie, clearAgeDeclaration, priorAdultDeclaration, publicRegistrationEnabled, verifiedAgeDeclaration } from "../../_lib/admission-screen.js";
+import { adultDeclarationRequired, adultNoticeMinimumAge, ageDeclarationCookie, clearAgeDeclaration, priorAdultDeclaration, publicRegistrationEnabled, verifiedAgeDeclaration } from "../../_lib/admission-screen.js";
 import { eligibilityRequest } from '../../_lib/eligibility-review.js';
 import {
   CSRF_COOKIE,
@@ -470,6 +470,7 @@ async function acceptanceStatus(request, env) {
     versions: acceptance.versions,
     acceptedAt: acceptance.acceptedAt,
     adultAlreadyDeclared: !!(await priorAdultDeclaration(env.DB, session.user_id, acceptance.versions?.adultNotice)),
+    minimumAge: adultNoticeMinimumAge(acceptance.versions?.adultNotice),
     accountState: journey.accountState,
     nextPath: journey.nextPath,
     user: { displayName: session.display_name },
@@ -485,10 +486,10 @@ async function acceptRequirements(request, env) {
   const body = await readJson(request);
   const versions = requiredAcceptanceVersions(env);
   const ageHold = await env.DB.prepare("SELECT 1 held FROM member_age_safety_holds WHERE user_id=? AND (state='held' OR age_band<>'20_plus')").bind(session.user_id).first();
-  if (ageHold) return failure('บัญชีนี้อยู่ระหว่างตรวจสอบสิทธิ์ตามช่วงอายุ ไม่สามารถใช้การยืนยัน 18+ เพื่อเปิดสิทธิ์แทนได้',403,'age_safety_review_required');
+  if (ageHold) return failure('บัญชีนี้อยู่ระหว่างตรวจสอบสิทธิ์ตามช่วงอายุ ไม่สามารถใช้การยืนยันอายุด้วยตนเองเพื่อเปิดสิทธิ์แทนได้',403,'age_safety_review_required');
   const priorDeclaration = await priorAdultDeclaration(env.DB, session.user_id, versions.adultNotice);
   if (body.confirmedAdult !== true && (body.confirmedAdult !== undefined || priorDeclaration === null)) {
-    return failure("ผู้ที่มีอายุต่ำกว่า 18 ปีไม่สามารถเข้าร่วม ChatGun ได้", 403, "underage_not_eligible");
+    return failure(`ผู้ที่มีอายุต่ำกว่า ${adultNoticeMinimumAge(versions.adultNotice)} ปีไม่สามารถเข้าร่วม ChatGun ได้`, 403, "underage_not_eligible");
   }
   if (body.acceptedTerms !== true || body.acknowledgedPrivacy !== true
     || body.adultNoticeVersion !== versions.adultNotice

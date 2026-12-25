@@ -76,6 +76,7 @@ request("/api/auth/acceptance")
     if (status.accepted || status.nextPath !== "/acceptance") return location.replace(status.nextPath);
     versions = status.versions;
     adultAlreadyDeclared = status.adultAlreadyDeclared === true;
+    if (status.minimumAge === 21) document.getElementById("adult-confirmation-copy").textContent = "ข้าพเจ้าขอยืนยันว่ามีอายุ 21 ปีบริบูรณ์ขึ้นไป";
     if (adultAlreadyDeclared) {
       document.getElementById("adult-confirmation-row").hidden = true;
       document.getElementById("adult-confirmation").required = false;

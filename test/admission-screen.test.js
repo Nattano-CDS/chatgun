@@ -8,20 +8,20 @@ import { sha256 } from '../functions/_lib/crypto.js';
 
 const stamp = Math.floor(Date.now()/1000);
 const production = db => ({ ...environment(db), DEPLOYMENT_ENVIRONMENT: 'production', OAUTH_LOGIN_ENABLED:'true', OAUTH_ENABLED_PROVIDERS:'line', BETA_INVITATION_REGISTRATION_ENABLED:'true' });
-const qualified = db => ({ ...production(db), PUBLIC_18_PLUS_DECLARATION_ENABLED:'true', PUBLIC_18_PLUS_REGISTRATION_APPROVED:'true', ACCEPTANCE_FLOW_ENABLED:'true', ADULT_NOTICE_VERSION:'adult-public-v1', TERMS_VERSION:'terms-public-v1', PRIVACY_VERSION:'privacy-public-v1' });
+const qualified = db => ({ ...production(db), PUBLIC_21_PLUS_DECLARATION_ENABLED:'true', PUBLIC_21_PLUS_REGISTRATION_APPROVED:'true', ACCEPTANCE_FLOW_ENABLED:'true', ADULT_NOTICE_VERSION:'adult-public-21plus-v1', TERMS_VERSION:'terms-public-v1', PRIVACY_VERSION:'privacy-public-v1' });
 const cookieHeader = (state, declaration) => '__Host-cg_oauth='+encodeURIComponent(state)+(declaration ? '; '+AGE_DECLARATION_COOKIE+'='+encodeURIComponent(declaration) : '');
 const callbackRequest = (state, declaration) => new Request('https://chatgun.pages.dev/api/auth/oauth/line/callback?state='+encodeURIComponent(state)+'&code=synthetic-code',{headers:{cookie:cookieHeader(state,declaration)}});
 const one = (db, table) => db.database.prepare('SELECT count(*) n FROM '+table).get().n;
 
-test('Production signup fails closed unless public 18+ release separately qualified; owner pilot and UAT notices do not qualify', () => {
+test('Production signup fails closed unless public 21+ release separately qualified; owner pilot and UAT notices do not qualify', () => {
   assert.equal(adultDeclarationRequired(production(null)),true);
   assert.equal(publicRegistrationEnabled(production(null)),false);
   const env=qualified(null);
   assert.equal(publicRegistrationEnabled(env),true);
   for (const patch of [
-    {PUBLIC_18_PLUS_REGISTRATION_APPROVED:'false'}, {PUBLIC_18_PLUS_DECLARATION_ENABLED:'false'},
+    {PUBLIC_21_PLUS_REGISTRATION_APPROVED:'false'}, {PUBLIC_21_PLUS_DECLARATION_ENABLED:'false'},
     {NEW_ACCOUNT_REGISTRATION_ENABLED:'false'}, {ACCEPTANCE_FLOW_ENABLED:'false'},
-    {ADULT_NOTICE_VERSION:'adult-owner-pilot-v1'}, {TERMS_VERSION:'terms-private-uat-v1'},
+    {ADULT_NOTICE_VERSION:'adult-public-v1'}, {ADULT_NOTICE_VERSION:'adult-owner-pilot-21plus-v1'}, {TERMS_VERSION:'terms-private-uat-v1'},
     {PRIVACY_VERSION:'draft-v1'}, {RATE_LIMIT_PEPPER:''}, {UAT_PRIVATE_COHORT_REQUIRED:'true'},
   ]) assert.equal(publicRegistrationEnabled({...env,...patch}),false,JSON.stringify(patch));
   assert.equal(publicRegistrationEnabled({NEW_ACCOUNT_REGISTRATION_ENABLED:'true'}),true,'legacy isolated test fixture');
@@ -33,9 +33,9 @@ test('signed self-declaration is bound to exact OAuth state, notice, origin, TTL
   assert.match(value,/HttpOnly/); assert.match(value,/Secure/); assert.match(value,/SameSite=Lax/); assert.match(value,/Max-Age=600/);
   const marker=decodeURIComponent(value.match(/^[^=]+=([^;]+)/)[1]);
   const cb=callbackRequest('state-one',marker);
-  assert.deepEqual(await verifiedAgeDeclaration(cb,env,'state-one',stamp),{noticeVersion:'adult-public-v1',declaredAt:stamp});
+  assert.deepEqual(await verifiedAgeDeclaration(cb,env,'state-one',stamp),{noticeVersion:'adult-public-21plus-v1',declaredAt:stamp});
   assert.equal(await verifiedAgeDeclaration(cb,env,'state-two',stamp),null);
-  assert.equal(await verifiedAgeDeclaration(cb,{...env, ADULT_NOTICE_VERSION:'adult-public-v2'},'state-one',stamp),null);
+  assert.equal(await verifiedAgeDeclaration(cb,{...env, ADULT_NOTICE_VERSION:'adult-public-21plus-v2'},'state-one',stamp),null);
   assert.equal(await verifiedAgeDeclaration(cb,env,'state-one',stamp+600),null);
   assert.equal(await verifiedAgeDeclaration(cb,env,'state-one',stamp-1),null);
   const tail=marker.endsWith('A')?'B':'A';
@@ -100,7 +100,7 @@ test('one confirmation records a versioned self-declaration atomically; acceptan
     assert.equal(event.age_band,'adult_18_plus'); assert.equal(event.method,'self_declaration');assert.equal(event.notice_version,env.ADULT_NOTICE_VERSION);
     const session=cookieValue(response,'__Host-cg_session'),csrf=cookieValue(response,'__Host-cg_csrf');
     const status=await onRequest({env,request:sessionRequest('/api/auth/acceptance',session,csrf)});
-    assert.equal((await status.json()).adultAlreadyDeclared,true);
+    const acceptanceStatus=await status.json(); assert.equal(acceptanceStatus.adultAlreadyDeclared,true); assert.equal(acceptanceStatus.minimumAge,21);
     const body={acceptedTerms:true,acknowledgedPrivacy:true,adultNoticeVersion:env.ADULT_NOTICE_VERSION,termsVersion:env.TERMS_VERSION,privacyVersion:env.PRIVACY_VERSION};
     const bad=await onRequest({env,request:sessionRequest('/api/auth/acceptance',session,csrf,{...body,acceptedTerms:false})});
     assert.equal(bad.status,400);
@@ -139,9 +139,29 @@ test('mobile-friendly single checkbox, no DOB, no persistent client storage, no 
   const acceptance=readFileSync('acceptance.js','utf8');
   assert.match(html,/id="admission-screen"[^>]* hidden/);
   assert.match(html,/type="checkbox" id="adult-declaration"/);
+  assert.match(html,/อายุ 21 ปีบริบูรณ์ขึ้นไป/);
   assert.doesNotMatch(html,/type="date"|admission-dob/);
   assert.match(js,/confirmedAdult: authConfig\?\.publicAgeDeclarationRequired === true && \$\("adult-declaration"\)\.checked/);
   assert.doesNotMatch(js,/localStorage|sessionStorage|dateOfBirth/);
   assert.match(css,/\.age-confirmation [^{]*\{[^}]*min-height: 48px/);
   assert.match(acceptance,/adultAlreadyDeclared = status\.adultAlreadyDeclared === true/);
+});
+
+test('a prior 18+ declaration cannot satisfy the new 21+ notice, and known age holds cannot be removed by a new checkbox',async()=>{
+  const db=new TestD1({throughMigration:"0021_eligibility_review_requests.sql"}),env=qualified(db),original=globalThis.fetch;
+  try {
+    const {issueSession}=await import('../functions/_lib/db.js');
+    await db.prepare("INSERT INTO users(id,display_name,status,account_state,created_at,updated_at) VALUES ('old-member','Synthetic','active','pending_acceptance',?,?)").bind(stamp,stamp).run();
+    await db.prepare("INSERT INTO age_assurance_events(id,user_id,age_band,method,notice_version,declared_at) VALUES ('old-declaration','old-member','adult_18_plus','self_declaration','adult-public-v1',?)").bind(stamp-10).run();
+    const session=await issueSession(db,'old-member',stamp);
+    const receive=await onRequest({env,request:sessionRequest('/api/auth/acceptance',session.token,session.csrf)});
+    const status=await receive.json();assert.equal(status.minimumAge,21);assert.equal(status.adultAlreadyDeclared,false);
+    const body={acceptedTerms:true,acknowledgedPrivacy:true,adultNoticeVersion:env.ADULT_NOTICE_VERSION,termsVersion:env.TERMS_VERSION,privacyVersion:env.PRIVACY_VERSION};
+    const missing=await onRequest({env,request:sessionRequest('/api/auth/acceptance',session.token,session.csrf,body)});
+    assert.equal(missing.status,403);assert.equal((await missing.json()).code,'underage_not_eligible');
+    await db.prepare("INSERT INTO member_age_safety_holds(user_id,age_band,state,notice_version,declared_at,updated_at) VALUES ('old-member','18_19','held',?,?,?)").bind(env.ADULT_NOTICE_VERSION,stamp,stamp).run();
+    const held=await onRequest({env,request:sessionRequest('/api/auth/acceptance',session.token,session.csrf,{...body,confirmedAdult:true})});
+    assert.equal(held.status,403);assert.equal((await held.json()).code,'age_safety_review_required');
+    assert.equal(one(db,'account_acceptances'),0);
+  } finally {globalThis.fetch=original;db.close();}
 });
