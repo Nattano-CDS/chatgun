@@ -41,7 +41,7 @@ for(const width of [390,768,1440]){
       await expect.poll(async()=>{const r=await viewer.context.request.get('/api/social/online?users='+ownerId);return (await r.json()).statuses[ownerId];}).toBe(false);
     }finally{await owner.context.close();await viewer.context.close();}
   });
-  test(`prelaunch and exact-key export/removal preserve unrelated data ${width}`,async({page})=>{
+  test(`prelaunch hides retired Demo permanently while preserving all browser data ${width}`,async({page})=>{
     await page.setViewportSize({width,height:900});
     await page.goto('https://localhost:8798/');
     await page.evaluate(async()=>{
@@ -49,25 +49,30 @@ for(const width of [390,768,1440]){
       const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo',1);r.onupgradeneeded=()=>r.result.createObjectStore('state');r.onsuccess=()=>resolve(r.result);});
       await new Promise(resolve=>{const tx=db.transaction('state','readwrite'),s=tx.objectStore('state');s.put({profile:{bio:'owner-edited'},gallery:[{url:'data:image/png;base64,c3ludGhldGlj'}],messages:{edited:'keep-in-export'}},'chatgun-browser-demo-v1');s.put({real:'keep'},'unrelated-key');tx.oncomplete=resolve;});db.close();
     });
-    await page.reload();await expect(page.locator('#disabled-view')).toBeVisible();await expect(page.locator('#retired-demo')).toBeVisible();
-    await page.screenshot({path:`${evidence}/retirement-choice-${width}.png`,fullPage:true});
+    await page.reload();await expect(page.locator('#disabled-view')).toBeVisible();await expect(page.locator('#retired-demo')).toHaveCount(0);await expect(page.getByText('เลิกใช้ข้อมูลตัวอย่างแล้ว',{exact:true})).toHaveCount(0);
+    await page.screenshot({path:`${evidence}/no-retirement-notice-${width}.png`,fullPage:true});
     await expect(page.locator('#people-grid .photo-card')).toHaveCount(0);await expect(page.locator('[data-online-user]')).toHaveCount(0);
-    const downloaded=page.waitForEvent('download');await page.locator('[data-export-retired]').click();const file=await downloaded;
-    const exported=JSON.parse(readFileSync(await file.path(),'utf8'));expect(exported.profile.bio).toBe('owner-edited');expect(exported.gallery[0].url).toContain('data:image/png');
-    await page.locator('[data-remove-retired]').click();await expect(page.locator('#retired-demo')).toContainText('ลบเฉพาะข้อมูลตัวอย่างแล้ว');await page.reload();
-    await expect(page.locator('#retired-demo')).toBeHidden();
+    await expect(page.locator('[data-export-retired]')).toHaveCount(0);
+    await expect(page.locator('[data-remove-retired]')).toHaveCount(0);
+    await page.reload();await expect(page.locator('#retired-demo')).toHaveCount(0);
     const kept=await page.evaluate(async()=>{
-      const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo');r.onsuccess=()=>resolve(r.result);});const result=await new Promise(resolve=>{const r=db.transaction('state').objectStore('state').get('unrelated-key');r.onsuccess=()=>resolve(r.result);});db.close();return {result,preference:localStorage.getItem('unrelated-preference'),cookie:document.cookie};
-    });expect(kept.result).toEqual({real:'keep'});expect(kept.preference).toBe('keep');expect(kept.cookie).toContain('unrelated-session=keep');
+      const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo');r.onsuccess=()=>resolve(r.result);});
+      const read=key=>new Promise(resolve=>{const r=db.transaction('state').objectStore('state').get(key);r.onsuccess=()=>resolve(r.result);});
+      const result=await read('unrelated-key'),demo=await read('chatgun-browser-demo-v1');
+      db.close();return {result,demo,preference:localStorage.getItem('unrelated-preference'),cookie:document.cookie};
+    });expect(kept.result).toEqual({real:'keep'});expect(kept.demo).toEqual({profile:{bio:'owner-edited'},gallery:[{url:'data:image/png;base64,c3ludGhldGlj'}],messages:{edited:'keep-in-export'}});expect(kept.preference).toBe('keep');expect(kept.cookie).toContain('unrelated-session=keep');
     await page.screenshot({path:`${evidence}/prelaunch-${width}.png`});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    for(const path of ['/assets/demo/network.json','/assets/demo/01.png','/app/demo-network.js','/app/demo-gallery.js','/app/demo-bootstrap.js'])expect((await page.request.get('https://localhost:8798'+path)).status()).toBe(404);
+    for(const path of ['/assets/demo/network.json','/assets/demo/01.png','/app/demo-network.js','/app/demo-gallery.js','/app/demo-bootstrap.js','/app/retire-demo.js'])expect((await page.request.get('https://localhost:8798'+path)).status()).toBe(404);
   });
 }
-test('retirement refuses to remove data edited concurrently in another tab',async({page})=>{
+test('retired Demo stays hidden and a concurrent local edit is never deleted',async({page,context})=>{
   await page.goto('https://localhost:8798/');
   await page.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo',1);r.onupgradeneeded=()=>r.result.createObjectStore('state');r.onsuccess=()=>resolve(r.result);});await new Promise(resolve=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put({messages:['original']},'chatgun-browser-demo-v1');tx.oncomplete=resolve;});db.close();});
-  await page.reload();await expect(page.locator('[data-remove-retired]')).toBeVisible();
-  await page.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo');r.onsuccess=()=>resolve(r.result);});await new Promise(resolve=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put({messages:['newer edit']},'chatgun-browser-demo-v1');tx.oncomplete=resolve;});db.close();});
-  await page.locator('[data-remove-retired]').click();await expect(page.locator('[data-retired-status]')).toContainText('ข้อมูลตัวอย่างเปลี่ยนแปลง');
-  await page.reload();const exported=page.waitForEvent('download');await page.locator('[data-export-retired]').click();expect(JSON.parse(readFileSync(await(await exported).path(),'utf8')).messages).toEqual(['newer edit']);
+  await page.reload();await expect(page.locator('#retired-demo')).toHaveCount(0);
+  const second=await context.newPage();await second.goto('https://localhost:8798/');
+  await second.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo');r.onsuccess=()=>resolve(r.result);});await new Promise(resolve=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put({messages:['newer edit']},'chatgun-browser-demo-v1');tx.oncomplete=resolve;});db.close();});
+  await page.reload();await expect(page.locator('#retired-demo')).toHaveCount(0);
+  const retained=await page.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('chatgun-demo');r.onsuccess=()=>resolve(r.result);});const snapshot=await new Promise(resolve=>{const r=db.transaction('state').objectStore('state').get('chatgun-browser-demo-v1');r.onsuccess=()=>resolve(r.result);});db.close();return snapshot;});
+  expect(retained.messages).toEqual(['newer edit']);
+  await expect(second.locator('#retired-demo')).toHaveCount(0);await second.close();
 });
