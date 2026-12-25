@@ -2,6 +2,7 @@
 
 let versions = null;
 let busy = false;
+let adultAlreadyDeclared = false;
 
 function csrfToken() {
   const prefix = "__Host-cg_csrf=";
@@ -39,7 +40,7 @@ document.getElementById("acceptance-form").addEventListener("submit", async (eve
       method: "POST",
       headers: { "content-type": "application/json", "x-csrf-token": csrfToken() },
       body: JSON.stringify({
-        confirmedAdult: document.getElementById("adult-confirmation").checked,
+        ...(adultAlreadyDeclared ? {} : { confirmedAdult: document.getElementById("adult-confirmation").checked }),
         acceptedTerms: document.getElementById("policy-confirmation").checked,
         acknowledgedPrivacy: document.getElementById("policy-confirmation").checked,
         adultNoticeVersion: versions.adultNotice,
@@ -74,6 +75,12 @@ request("/api/auth/acceptance")
   .then((status) => {
     if (status.accepted || status.nextPath !== "/acceptance") return location.replace(status.nextPath);
     versions = status.versions;
+    adultAlreadyDeclared = status.adultAlreadyDeclared === true;
+    if (adultAlreadyDeclared) {
+      document.getElementById("adult-confirmation-row").hidden = true;
+      document.getElementById("adult-confirmation").required = false;
+      document.getElementById("acceptance-intro").textContent = "คุณยืนยันอายุแล้ว กรุณาอ่านและยอมรับข้อกำหนดและนโยบายความเป็นส่วนตัวก่อนเริ่มใช้งาน";
+    }
     return null;
   })
   .catch((error) => {

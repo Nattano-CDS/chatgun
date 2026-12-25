@@ -1,6 +1,6 @@
 import { constantTimeEqual, hmac, randomOtp, randomToken, safeUuid, sha256 } from "../../_lib/crypto.js";
 import { enabledOAuthProviders } from "../../_lib/oauth-provider-gates.js";
-import { admissionScreeningEnabled, publicRegistrationEnabled, screenAdmission } from "../../_lib/admission-screen.js";
+import { adultDeclarationRequired, ageDeclarationCookie, clearAgeDeclaration, priorAdultDeclaration, publicRegistrationEnabled, verifiedAgeDeclaration } from "../../_lib/admission-screen.js";
 import { eligibilityRequest } from '../../_lib/eligibility-review.js';
 import {
   CSRF_COOKIE,
@@ -65,7 +65,7 @@ function requestHost(request) {
 function authErrorRedirect(request, code) {
   const target = new URL("/signup.html", request.url);
   target.searchParams.set("auth_error", code);
-  return redirect(target.pathname + target.search, [cookie(OAUTH_COOKIE, "", 0)]);
+  return redirect(target.pathname + target.search, [cookie(OAUTH_COOKIE, "", 0), clearAgeDeclaration()]);
 }
 
 function assertEnvironment(env, names) {
@@ -95,7 +95,7 @@ async function verifyTurnstile(request, env, token, expectedAction) {
 async function startOtp(request, env) {
   requireSameOrigin(request);
   const body = await readJson(request);
-  if (body.channel !== "email" || !featureEnabled(env.EMAIL_OTP_ENABLED)) return otpDisabled();
+  if (body.channel !== "email" || !featureEnabled(env.EMAIL_OTP_ENABLED) || adultDeclarationRequired(env)) return otpDisabled();
   if (!publicRegistrationEnabled(env)) {
     return failure("ขณะนี้ยังไม่เปิดรับสมัครบัญชีใหม่", 403, "registration_closed");
   }
@@ -154,7 +154,7 @@ async function startOtp(request, env) {
 
 async function verifyOtp(request, env) {
   requireSameOrigin(request);
-  if (!featureEnabled(env.EMAIL_OTP_ENABLED)) return otpDisabled();
+  if (!featureEnabled(env.EMAIL_OTP_ENABLED) || adultDeclarationRequired(env)) return otpDisabled();
   if (!publicRegistrationEnabled(env)) return failure("ขณะนี้ยังไม่เปิดรับสมัครบัญชีใหม่", 403, "registration_closed");
   assertEnvironment(env, ["OTP_PEPPER", "RATE_LIMIT_PEPPER"]);
   const body = await readJson(request);
@@ -266,7 +266,7 @@ async function startOauth(request, env, provider) {
       return failure("รหัสเชิญไม่ถูกต้องหรือหมดอายุ", 403, "invitation_invalid");
     }
     const invitation = await env.DB.prepare(`
-      SELECT id, uat_required_provider FROM beta_invitations
+      SELECT id${featureEnabled(env.UAT_PRIVATE_COHORT_REQUIRED) ? ", uat_required_provider" : ""} FROM beta_invitations
       WHERE token_hash = ? AND status = 'active' AND max_uses = 1
         AND expires_at > ? AND use_count < max_uses
     `).bind(await sha256(invitationCode), unixTime()).first();
@@ -330,7 +330,8 @@ async function startOauth(request, env, provider) {
   }
   return appendCookies(
     json({ authorizationUrl: authorization.toString() }),
-    [cookie(OAUTH_COOKIE, state, OAUTH_TTL_SECONDS, { httpOnly: true, sameSite: "Lax" })],
+    [cookie(OAUTH_COOKIE, state, OAUTH_TTL_SECONDS, { httpOnly: true, sameSite: "Lax" }),
+      await ageDeclarationCookie(request, env, state, !linkUserId && !invitationId && body.confirmedAdult === true, timestamp)],
   );
 }
 
@@ -382,15 +383,17 @@ async function oauthCallback(request, env, provider) {
       if (!await markSessionReauthenticated(env.DB, currentSession.token_hash, currentSession.user_id, timestamp)) {
         throw new Error("reauth_session_expired");
       }
-      return redirect("/account.html?reauth=account_deletion", [cookie(OAUTH_COOKIE, "", 0)]);
+      return redirect("/account.html?reauth=account_deletion", [cookie(OAUTH_COOKIE, "", 0), clearAgeDeclaration()]);
     }
+    const declaration = await verifiedAgeDeclaration(request, env, state, timestamp);
     const userId = await findOrCreateIdentity(
       env.DB,
       profile,
       flow.link_user_id,
       timestamp,
       {
-        allowRegistration: publicRegistrationEnabled(env),
+        allowRegistration: publicRegistrationEnabled(env) && (!adultDeclarationRequired(env) || !!declaration),
+        adultDeclaration: declaration,
         allowInvitationRegistration: featureEnabled(env.BETA_INVITATION_REGISTRATION_ENABLED),
         invitationId: flow.invitation_id,
         authorizedCohort: featureEnabled(env.UAT_PRIVATE_COHORT_REQUIRED),
@@ -416,16 +419,16 @@ async function oauthCallback(request, env, provider) {
     }
     const session = await issueSession(env.DB, userId, timestamp);
     if (flow.link_user_id) {
-      return redirect("/account.html", [cookie(OAUTH_COOKIE, "", 0), ...session.cookies]);
+      return redirect("/account.html", [cookie(OAUTH_COOKIE, "", 0), clearAgeDeclaration(), ...session.cookies]);
     }
     const journey = await accountJourney(env.DB, userId, env);
-    return redirect(journey.nextPath, [cookie(OAUTH_COOKIE, "", 0), ...session.cookies]);
+    return redirect(journey.nextPath, [cookie(OAUTH_COOKIE, "", 0), clearAgeDeclaration(), ...session.cookies]);
   } catch (error) {
     const safeReason=['identity_already_linked','registration_closed','invitation_unavailable','uat_cohort_denied','reauth_session_mismatch','reauth_identity_mismatch','reauth_session_expired'].includes(error?.message)?error.message:'provider_or_validation_failed';
     console.error(JSON.stringify({ event: "oauth_callback_failed", provider, reason: safeReason }));
     const redirectCode = error?.message === "identity_already_linked"
       ? "identity_linked"
-      : error?.message === "registration_closed" ? "registration_closed"
+      : error?.message === "registration_closed" ? (publicRegistrationEnabled(env) && adultDeclarationRequired(env) ? "age_confirmation_required" : "registration_closed")
         : error?.message === "invitation_unavailable" ? "invitation_unavailable" : "oauth_failed";
     return authErrorRedirect(request, redirectCode);
   }
@@ -466,6 +469,7 @@ async function acceptanceStatus(request, env) {
     required: acceptance.required,
     versions: acceptance.versions,
     acceptedAt: acceptance.acceptedAt,
+    adultAlreadyDeclared: !!(await priorAdultDeclaration(env.DB, session.user_id, acceptance.versions?.adultNotice)),
     accountState: journey.accountState,
     nextPath: journey.nextPath,
     user: { displayName: session.display_name },
@@ -482,8 +486,9 @@ async function acceptRequirements(request, env) {
   const versions = requiredAcceptanceVersions(env);
   const ageHold = await env.DB.prepare("SELECT 1 held FROM member_age_safety_holds WHERE user_id=? AND (state='held' OR age_band<>'20_plus')").bind(session.user_id).first();
   if (ageHold) return failure('บัญชีนี้อยู่ระหว่างตรวจสอบสิทธิ์ตามช่วงอายุ ไม่สามารถใช้การยืนยัน 18+ เพื่อเปิดสิทธิ์แทนได้',403,'age_safety_review_required');
-  if (body.confirmedAdult !== true) {
-    return failure("ผู้ที่มีอายุต่ำกว่า 18 ปีไม่สามารถเข้าร่วม ChatGun Beta ได้", 403, "underage_not_eligible");
+  const priorDeclaration = await priorAdultDeclaration(env.DB, session.user_id, versions.adultNotice);
+  if (body.confirmedAdult !== true && (body.confirmedAdult !== undefined || priorDeclaration === null)) {
+    return failure("ผู้ที่มีอายุต่ำกว่า 18 ปีไม่สามารถเข้าร่วม ChatGun ได้", 403, "underage_not_eligible");
   }
   if (body.acceptedTerms !== true || body.acknowledgedPrivacy !== true
     || body.adultNoticeVersion !== versions.adultNotice
@@ -513,7 +518,7 @@ async function acceptRequirements(request, env) {
           adult_declared_at, terms_accepted_at, privacy_acknowledged_at, accepted_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(safeUuid(), session.user_id, versions.adultNotice, versions.terms, versions.privacy,
-        timestamp, timestamp, timestamp, timestamp),
+        priorDeclaration ?? timestamp, timestamp, timestamp, timestamp),
       env.DB.prepare(`
         INSERT INTO age_assurance_events(id, user_id, age_band, method, notice_version, declared_at)
         SELECT ?, ?, 'adult_18_plus', 'self_declaration', ?, ?
@@ -652,7 +657,7 @@ export async function onRequest({ request, env }) {
   try {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/api/auth/config") {
-      const emailOtpEnabled = featureEnabled(env.EMAIL_OTP_ENABLED);
+      const emailOtpEnabled = featureEnabled(env.EMAIL_OTP_ENABLED) && !adultDeclarationRequired(env);
       const mobileOtpEnabled = featureEnabled(env.MOBILE_OTP_ENABLED);
       return json({
         turnstileSiteKey: env.TURNSTILE_SITE_KEY || null,
@@ -663,7 +668,7 @@ export async function onRequest({ request, env }) {
         mobileOtpEnabled,
         smsEnabled: mobileOtpEnabled,
         newAccountRegistrationEnabled: publicRegistrationEnabled(env),
-        publicAgeScreeningEnabled: admissionScreeningEnabled(env),
+        publicAgeDeclarationRequired: publicRegistrationEnabled(env) && adultDeclarationRequired(env),
         invitationOnlyRegistrationEnabled: featureEnabled(env.BETA_INVITATION_REGISTRATION_ENABLED),
         safety: {
           publicDiscoveryEnabled: false,
@@ -672,7 +677,6 @@ export async function onRequest({ request, env }) {
         },
       });
     }
-    if (request.method === "POST" && path === "/api/auth/admission-screen") return await screenAdmission(request, env);
     if (request.method === "POST" && path === "/api/auth/otp/start") return await startOtp(request, env);
     if (request.method === "POST" && path === "/api/auth/otp/verify") return await verifyOtp(request, env);
     const oauthMatch = path.match(/^\/api\/auth\/oauth\/(google|facebook|line)\/(start|callback)$/u);
