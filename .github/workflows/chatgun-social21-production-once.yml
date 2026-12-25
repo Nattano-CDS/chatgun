@@ -1,0 +1,44 @@
+name: ChatGun approved social core one-time Production deployment
+on:
+  push:
+    branches:
+      - codex/prod-social21-core-once-20261225
+    paths:
+      - '.github/workflows/chatgun-social21-production-once.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chatgun-production-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: chatgun-production-social-once
+    steps:
+      - name: Checkout exact tested candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c019035588bb90880f6c0a4b5cc733b7c1c56b8a
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Build reviewed social release
+        run: npm run build
+        env:
+          CHATGUN_RELEASE_MODE: public-21plus-social-core
+      - name: Prepare pinned deployment CLI
+        run: npx --yes wrangler@4.156.0 --version
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Deploy approved core with closed registration and verify
+        run: node scripts/deploy-public-social-core.mjs
+        env:
+          EXPECTED_CANDIDATE_SHA: c019035588bb90880f6c0a4b5cc733b7c1c56b8a
+          EXACT_CI_RUN_IDS: '[51758456499,51758456560,51758456458,51758456554,51758456492]'
+          CHATGUN_SOCIAL_RELEASE_CONFIRM: deploy-approved-social-core-closed-signup
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CHATGUN_SOCIAL_PAGES_TOKEN }}
